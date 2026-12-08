@@ -117,7 +117,7 @@ export async function clearAccounts(): Promise<void> {
  * account registry and every account's key snapshot (so switching still works).
  */
 export async function clearActiveAccountData(): Promise<void> {
-  await Promise.all([localdb.todos.clear(), localdb.ops.clear()]);
+  await Promise.all([localdb.todos.clear(), localdb.ops.clear(), localdb.files.clear()]);
   await Promise.all(
     ["keys", "material", "pending_recovery_codes", "pending_mnemonic", "sync_error", "material"].map(
       (key) => deleteMeta(key),

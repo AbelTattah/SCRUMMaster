@@ -1,10 +1,9 @@
 "use client";
 
 /**
- * Slim workspace banner (new UI design) nudging people to enable real-time
- * alerts. It is honest: "Get notifications" asks the browser for permission
- * and then opens Settings where push can be finished; "Snooze" hides it for a
- * day and the close button hides it for the session. No dead ends.
+ * Slim workspace banner inviting people to enable real-time alerts. It asks
+ * once: closing it or answering is remembered on this device, and it never
+ * shows where the browser has already been given an answer.
  */
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -13,51 +12,58 @@ import { Icon } from "@/components/icons";
 
 const DISMISS_KEY = "scrum-master.notif-banner-dismissed";
 const SNOOZE_KEY = "scrum-master.notif-banner-snoozed";
-const DAY_MS = 24 * 60 * 60 * 1000;
+const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function remember(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // storage blocked — nothing to remember with
+  }
+}
 
 export function NotificationsBanner() {
   const [visible, setVisible] = useState(false);
   const [done, setDone] = useState(false);
 
   useEffect(() => {
+    // Granted or blocked already (or unsupported): there is nothing to ask.
+    if (!("Notification" in window) || window.Notification.permission !== "default") {
+      return;
+    }
+
     try {
-      const dismissed = window.sessionStorage.getItem(DISMISS_KEY) === "1";
+      const dismissed = window.localStorage.getItem(DISMISS_KEY) === "1";
       const snoozedAt = Number(window.localStorage.getItem(SNOOZE_KEY) ?? 0);
-      const snoozed = Boolean(snoozedAt) && Date.now() - snoozedAt < DAY_MS;
-      setVisible(!dismissed && !snoozed);
+      setVisible(!dismissed && Date.now() - snoozedAt >= SNOOZE_MS);
     } catch {
-      setVisible(true);
+      // Without storage a dismissal could not stick, so stay quiet.
     }
   }, []);
 
   function close() {
     setVisible(false);
-    try {
-      window.sessionStorage.setItem(DISMISS_KEY, "1");
-    } catch {
-      // ignore
-    }
+    remember(DISMISS_KEY, "1");
   }
 
   function snooze() {
     setVisible(false);
-    try {
-      window.localStorage.setItem(SNOOZE_KEY, String(Date.now()));
-    } catch {
-      // ignore
-    }
+    remember(SNOOZE_KEY, String(Date.now()));
   }
 
   async function enable() {
+    remember(DISMISS_KEY, "1");
+
     try {
-      if ("Notification" in window && window.Notification.permission === "default") {
-        await window.Notification.requestPermission();
+      if ((await window.Notification.requestPermission()) === "granted") {
+        setDone(true);
+        return;
       }
     } catch {
-      // The settings page still offers the full controls.
+      // Settings still offers the full controls.
     }
-    setDone(true);
-    window.setTimeout(() => setVisible(false), 1200);
+
+    setVisible(false);
   }
 
   if (!visible) {
@@ -79,12 +85,20 @@ export function NotificationsBanner() {
       </p>
 
       <div className="notice-banner-actions">
-        <button type="button" className="notice-btn" onClick={() => void enable()}>
-          {done ? "Finish in Settings" : "Get notifications"}
-        </button>
-        <button type="button" className="notice-btn notice-btn--ghost" onClick={snooze}>
-          Snooze
-        </button>
+        {done ? (
+          <Link className="notice-btn" href="/settings" onClick={() => setVisible(false)}>
+            Finish in Settings
+          </Link>
+        ) : (
+          <>
+            <button type="button" className="notice-btn" onClick={() => void enable()}>
+              Get notifications
+            </button>
+            <button type="button" className="notice-btn notice-btn--ghost" onClick={snooze}>
+              Snooze
+            </button>
+          </>
+        )}
       </div>
 
       <button type="button" className="notice-close" onClick={close} aria-label="Dismiss">

@@ -79,6 +79,13 @@ export interface Todo {
   sprint_id: string | null;
   story_points: number | null;
   blocker: string | null;
+  due_date?: string | null;
+  /** 1 urgent … 4 low. */
+  priority?: number | null;
+  /** Explicit board column; null derives it from the schedule. */
+  status?: "todo" | "in_progress" | null;
+  /** JSON description/checklist/labels — ciphertext at rest. */
+  details?: string | null;
   legacy_id: number | null;
   created_at: string;
 }
