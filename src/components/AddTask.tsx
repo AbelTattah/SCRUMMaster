@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
 
 import { Icon } from "@/components/icons";
+import { PriorityFlag } from "@/components/TaskMeta";
 import { createTodoLocal } from "@/lib/sync";
+import { dueInfo, emptyDetails, parseQuickAdd, serializeDetails } from "@/lib/taskModel";
 
 const ADD_EVENT = "Scrum Master:todo:add";
 
@@ -13,9 +15,15 @@ function addParam(path: string): string {
   return `${path}${separator}add=1`;
 }
 
+/** Values a view pre-fills, e.g. the calendar day that was clicked. */
+export interface AddDefaults {
+  due_date?: string;
+  status?: "todo" | "in_progress";
+}
+
 /** Opens the inline composer from anywhere on the task screen. */
-export function openAddTask() {
-  window.dispatchEvent(new CustomEvent(ADD_EVENT));
+export function openAddTask(defaults: AddDefaults = {}) {
+  window.dispatchEvent(new CustomEvent<AddDefaults>(ADD_EVENT, { detail: defaults }));
 }
 
 /** Header button — jumps to the inline composer instead of opening a dialog. */
@@ -59,12 +67,16 @@ export function AddTodoFab({ returnTo }: { returnTo: string }) {
  */
 export function AddTaskRow({
   autoFocus = false,
+  sprintId,
 }: {
   returnTo: string;
   autoFocus?: boolean;
+  /** New tasks join the sprint being viewed. */
+  sprintId?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
+  const [defaults, setDefaults] = useState<AddDefaults>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
@@ -72,8 +84,11 @@ export function AddTaskRow({
 
   // The header button and the FAB dispatch this.
   useEffect(() => {
-    function onAdd() {
+    function onAdd(event: Event) {
+      setDefaults((event as CustomEvent<AddDefaults>).detail ?? {});
       setOpen(true);
+      // Already open? Still bring the caret back to it.
+      inputRef.current?.focus();
     }
 
     window.addEventListener(ADD_EVENT, onAdd);
@@ -104,23 +119,34 @@ export function AddTaskRow({
   }, [open]);
 
   function submit() {
-    const trimmed = title.trim();
+    const parsed = parseQuickAdd(title);
 
-    if (!trimmed) {
+    if (!title.trim()) {
       setOpen(false);
       return;
     }
 
+    // Clear at once so the next task can be typed while this one saves.
+    const typed = title;
+    setTitle("");
+
     startTransition(async () => {
-      const result = await createTodoLocal({ title: trimmed });
+      const result = await createTodoLocal({
+        title: parsed.title,
+        priority: parsed.priority,
+        due_date: parsed.due_date ?? defaults.due_date ?? null,
+        status: defaults.status ?? null,
+        sprint_id: sprintId ?? null,
+        details: serializeDetails({ ...emptyDetails(), labels: parsed.labels }),
+      });
 
       if (result.error) {
         setError(result.error);
+        setTitle((current) => current || typed);
         return;
       }
 
       setError(null);
-      setTitle("");
       // Stay open — add the next one — without letting focus yank the page
       // around; revealNewRow() brings the fresh row into view instead.
       inputRef.current?.focus({ preventScroll: true });
@@ -187,6 +213,9 @@ export function AddTaskRow({
     return null;
   }
 
+  const preview = parseQuickAdd(title);
+  const due = dueInfo(preview.due_date ?? defaults.due_date, false);
+
   return (
     <form
       ref={formRef}
@@ -204,7 +233,7 @@ export function AddTaskRow({
         ref={inputRef}
         type="text"
         name="title"
-        maxLength={200}
+        maxLength={300}
         value={title}
         placeholder="What needs doing? Press Enter to add"
         aria-label="New task"
@@ -234,6 +263,22 @@ export function AddTaskRow({
       >
         ×
       </button>
+
+      {/* Shows what the shortcuts will do before Enter is pressed. */}
+      <span className="add-task-preview" aria-live="polite">
+        {due ? <span className={`due due--${due.tone}`}>Due {due.label}</span> : null}
+        <PriorityFlag value={preview.priority} />
+        {preview.labels.map((label) => (
+          <span className="label-chip" key={label}>
+            {label}
+          </span>
+        ))}
+        {!due && !preview.priority && !preview.labels.length ? (
+          <span className="add-task-hint">
+            Shortcuts: !high · ^tomorrow · ^fri · #label — Enter to add, Esc to close
+          </span>
+        ) : null}
+      </span>
 
       {error ? (
         <span className="row-error add-task-error" role="alert">

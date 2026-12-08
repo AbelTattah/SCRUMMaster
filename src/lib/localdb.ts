@@ -21,6 +21,11 @@ export interface LocalTodo {
   assignee_id: string | null;
   sprint_id: string | null;
   story_points: number | null;
+  due_date?: string | null;
+  priority?: number | null;
+  status?: "todo" | "in_progress" | null;
+  /** Ciphertext, like title. */
+  details?: string | null;
   legacy_id: number | null;
   created_at: string;
   owner_name: string;
@@ -50,6 +55,15 @@ export interface LocalOp {
   last_error?: string;
 }
 
+/** An attachment's bytes — ciphertext for signed-in accounts. */
+export interface LocalFile {
+  id: string;
+  todo_id: string;
+  data: ArrayBuffer;
+  /** 1 until the server has it. */
+  pending: number;
+}
+
 export interface MetaRow {
   k: string;
   v: unknown;
@@ -60,6 +74,7 @@ class ScrumMasterDB extends Dexie {
   sprints!: Table<Sprint, string>;
   ops!: Table<LocalOp, number>;
   meta!: Table<MetaRow, string>;
+  files!: Table<LocalFile, string>;
 
   constructor() {
     super("scrum-master");
@@ -76,6 +91,8 @@ class ScrumMasterDB extends Dexie {
       ops: "++id, todo_id, created_at",
       meta: "k",
     });
+
+    this.version(3).stores({ files: "id, todo_id, pending" });
   }
 }
 
@@ -156,5 +173,10 @@ export async function clearOps(): Promise<void> {
 
 /** Wipe every trace of the signed-in account from this device. */
 export async function wipeLocal(): Promise<void> {
-  await Promise.all([localdb.todos.clear(), localdb.ops.clear(), localdb.meta.clear()]);
+  await Promise.all([
+    localdb.todos.clear(),
+    localdb.ops.clear(),
+    localdb.meta.clear(),
+    localdb.files.clear(),
+  ]);
 }

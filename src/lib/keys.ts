@@ -58,6 +58,31 @@ export interface OrgContext {
 export type UnlockResult = { error: string | null; waiting?: boolean };
 
 let session: UnlockedSession | null = null;
+
+/** Asks the shell to show the unlock dialog. */
+export const UNLOCK_EVENT = "Scrum Master:unlock";
+
+let settle: () => void = () => {};
+const settled = new Promise<void>((resolve) => {
+  settle = resolve;
+});
+
+/** The shell has finished trying to restore the keys, successfully or not. */
+export function markUnlockSettled(): void {
+  settle();
+}
+
+/**
+ * The content key, waiting briefly for the start-up restore so that typing a
+ * task right after the page loads is not mistaken for a locked app.
+ */
+export async function contentKeyWhenReady(): Promise<CryptoKey | null> {
+  if (!contentKey()) {
+    await Promise.race([settled, new Promise((resolve) => setTimeout(resolve, 8000))]);
+  }
+
+  return contentKey();
+}
 let materialCache: CryptoMaterial | null = null;
 
 /** The unlocked keys for this tab (null while locked). */

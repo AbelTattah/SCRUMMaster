@@ -1,3 +1,4 @@
+import { dateKey, isActive } from "@/lib/taskModel";
 import type { PageFilter, TeamTodo } from "@/lib/types";
 
 /**
@@ -30,14 +31,15 @@ export function matchesTaskView(
   { page, queries = [], sprintId, now }: TaskFilterOptions,
 ): boolean {
   const isCompleted = Boolean(row.completed);
-  const scheduled = isScheduledTask(row);
+  const active = isActive(row);
+  const scheduled = isScheduledTask(row) || Boolean(row.due_date) || active;
 
   if (page === "completed" && !isCompleted) {
     return false;
   }
 
   // Now: scheduled work that has not been finished yet.
-  if (page === "in-progress" && (isCompleted || !scheduled)) {
+  if (page === "in-progress" && (isCompleted || !active)) {
     return false;
   }
 
@@ -46,11 +48,12 @@ export function matchesTaskView(
     return false;
   }
 
-  // Today: today's captures (any state) plus outstanding scheduled work.
+  // Today: today's captures (any state), work underway, and anything due.
   if (page === "today") {
     const createdToday = isCreatedToday(row.created_at, now);
-    const underway = !isCompleted && scheduled;
-    if (!createdToday && !underway) {
+    const underway = !isCompleted && active;
+    const due = !isCompleted && Boolean(row.due_date) && row.due_date! <= dateKey(now ?? new Date());
+    if (!createdToday && !underway && !due) {
       return false;
     }
   }
