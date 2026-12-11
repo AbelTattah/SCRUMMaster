@@ -66,20 +66,22 @@ export function TeamMembers({
 
   return (
     <>
-      <form action={addMember} className="inline-form member-add">
-        <label className="field">
-          <span>Email addresses (comma-separated)</span>
-          <input
-            className="input"
-            type="text"
-            name="email"
-            placeholder="teammate@example.com, another@example.com"
-            autoComplete="off"
-            required
-          />
-          <span className="field-hint">Separate multiple addresses with commas.</span>
-        </label>
-        <AddMemberButton />
+      <form action={addMember} className="member-add">
+        <div className="member-add-row">
+          <label className="field">
+            <span>Email addresses (comma-separated)</span>
+            <input
+              className="input"
+              type="text"
+              name="email"
+              placeholder="teammate@example.com, another@example.com"
+              autoComplete="off"
+              required
+            />
+          </label>
+          <AddMemberButton />
+        </div>
+        <span className="field-hint">Separate multiple addresses with commas.</span>
       </form>
 
       <div className="list-tools">
