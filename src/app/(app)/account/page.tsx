@@ -13,6 +13,7 @@ import {
 } from "@/app/actions/profile";
 import { EncryptionSettings } from "@/components/account/EncryptionSettings";
 import { ChangePasswordForm, SetPasswordForm } from "@/components/account/PasswordForms";
+import { AddMemberButton } from "@/components/AddMemberButton";
 import { AvatarForm } from "@/components/AvatarForm";
 import { ExportDataButton } from "@/components/ExportDataButton";
 import { ImportDataButton } from "@/components/ImportDataButton";
@@ -70,6 +71,7 @@ export default async function AccountPage({
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             <Link className="btn-primary btn-small" href="/login">Sign in</Link>
             <Link className="btn-ghost btn-small" href="/register">Create account</Link>
+            <Link className="btn-ghost btn-small" href="/support">Contact support</Link>
           </div>
         </section>
       </div>
@@ -114,6 +116,10 @@ export default async function AccountPage({
             Billing
           </Link>
         ) : null}
+
+        <Link className="page-tab" href="/support">
+          Support
+        </Link>
       </nav>
 
       {tab === "organization" ? (
@@ -154,6 +160,11 @@ export default async function AccountPage({
                                     : "Developer"}
                               </span>
                             ) : null}
+                            {member.invited_at ? (
+                              <span className="chip-pending" title="They have not signed in yet">
+                                Invite pending
+                              </span>
+                            ) : null}
                           </span>
                           <span className="member-mail">{member.email}</span>
                         </span>
@@ -182,6 +193,7 @@ export default async function AccountPage({
                                 action={removeMember}
                                 className="member-remove"
                                 confirmTitle="Remove member?"
+                                destructive
                                 confirmMessage={`Remove ${member.name} from ${organization.name}?`}
                                 confirmLabel="Remove"
                               >
@@ -216,15 +228,14 @@ export default async function AccountPage({
                           />
                         </Label>
 
-                        <Button type="submit" size="sm">
-                          Add member
-                        </Button>
+                        <AddMemberButton />
                       </form>
                     </div>
                   ) : (
                     <ConfirmForm
                       action={leaveOrganization}
                       confirmTitle="Leave organization?"
+                      destructive
                       confirmMessage={`Leave ${organization.name}?`}
                       confirmLabel="Leave"
                     >
