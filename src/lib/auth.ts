@@ -8,6 +8,7 @@ import {
   OFFLINE_SESSION_COOKIE,
   decodeSession,
 } from "@/lib/offlineSession";
+import { listMyOrganizations } from "@/lib/data/memberships";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { CurrentUser, Organization, Profile } from "@/lib/types";
@@ -227,7 +228,10 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
         .eq("id", profile.id);
     }
 
-    const organization = await getOrganization(profile.organization_id);
+    const [organization, organizations] = await Promise.all([
+      getOrganization(profile.organization_id),
+      listMyOrganizations(profile.id).catch(() => []),
+    ]);
     const hasPassword = (authUser.identities ?? []).some(
       (identity) => identity.provider === "email",
     );
@@ -237,6 +241,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       email: authUser.email,
       profile,
       organization,
+      organizations,
       isOwner: organization !== null && organization.owner_id === authUser.id,
       hasPassword,
     };

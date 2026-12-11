@@ -25,6 +25,7 @@ import { isEncrypted } from "@/lib/crypto";
 import { XP_TASK_COMPLETE } from "@/lib/gamification";
 import { asPriority, isDateKey } from "@/lib/taskModel";
 import { sanitizeTime } from "@/lib/time";
+import { isMember } from "@/lib/data/memberships";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/utils";
 import type { CurrentUser } from "@/lib/types";
@@ -44,6 +45,8 @@ export interface PushOp {
   priority?: number | null;
   status?: "todo" | "in_progress" | null;
   details?: string | null;
+  /** The task's team: its content is encrypted with that team's key. */
+  organization_id?: string | null;
 }
 
 export interface PushResult {
@@ -103,14 +106,7 @@ async function resolveAssignee(
   }
 
   try {
-    const { data } = await (await createServerSupabaseClient())
-      .from("profiles")
-      .select("id")
-      .eq("id", raw)
-      .eq("organization_id", current.organization.id)
-      .maybeSingle<{ id: string }>();
-
-    return data?.id ?? null;
+    return (await isMember(current.organization.id, raw)) ? raw : null;
   } catch {
     return null;
   }
@@ -143,6 +139,19 @@ function validateState(op: PushOp): string | null {
   }
 
   return null;
+}
+
+/**
+ * The team a task is written for: one the user belongs to, or none. The
+ * client says which key it encrypted with; anything else falls back to the
+ * active team, which is also what the database stamps.
+ */
+function teamFor(current: CurrentUser, raw: string | null | undefined): string | null {
+  if (raw && (current.organizations ?? []).some((team) => team.id === raw)) {
+    return raw;
+  }
+
+  return current.organization?.id ?? null;
 }
 
 /** Best effort: a missing bucket or file must not block deleting the task. */
@@ -210,7 +219,13 @@ async function applyOp(current: CurrentUser, op: PushOp): Promise<PushResult> {
     const blocker = completed ? null : op.blocker !== undefined ? op.blocker : managed.todo.blocker;
     const justCompleted = !managed.todo.completed && completed;
 
+    // A personal task edited inside a team joins it (it is now encrypted
+    // with that team's key); a team task never moves.
+    const storedTeam = (managed.todo as { organization_id?: string | null }).organization_id ?? null;
+    const adopt = storedTeam === null && op.organization_id ? teamFor(current, op.organization_id) : null;
+
     const { error } = await updateTodoState(op.id, {
+      ...(adopt && managed.role === "creator" ? { organization_id: adopt } : {}),
       title,
       start_time: start,
       end_time: end,
@@ -247,7 +262,10 @@ async function applyOp(current: CurrentUser, op: PushOp): Promise<PushResult> {
     ...changedExtras(op, null, true),
   };
 
-  const { error } = await insertTodoWithId(current.id, op.id, state);
+  const { error } = await insertTodoWithId(current.id, op.id, {
+    ...state,
+    organization_id: teamFor(current, op.organization_id),
+  });
 
   if (error) {
     return { id: op.id, ok: false, error };

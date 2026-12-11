@@ -13,6 +13,8 @@ import type { Sprint } from "@/lib/types";
 export interface LocalTodo {
   id: string;
   user_id: string;
+  /** The task's team (its content uses that team's key); null: personal. */
+  organization_id?: string | null;
   title: string;
   blocker: string | null;
   completed: boolean;

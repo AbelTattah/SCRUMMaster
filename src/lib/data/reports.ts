@@ -1,3 +1,4 @@
+import { listMemberIds } from "@/lib/data/memberships";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { ReportScope } from "@/lib/reportPeriods";
 import type { Todo } from "@/lib/types";
@@ -37,6 +38,22 @@ export interface ReportQuery {
  * organization for owners, the caller's own working set (created by them or
  * assigned to them) otherwise.
  */
+/** Names of the people on one team. */
+async function teamPeople(organizationId: string): Promise<{ id: string; name: string }[]> {
+  const ids = await listMemberIds(organizationId);
+
+  if (ids.length === 0) {
+    return [];
+  }
+
+  const { data } = await (await createServerSupabaseClient())
+    .from("profiles")
+    .select("id,name")
+    .in("id", ids);
+
+  return (data ?? []) as { id: string; name: string }[];
+}
+
 export async function buildReport(query: ReportQuery): Promise<ReportData> {
   const supabase = await createServerSupabaseClient();
   const startIso = query.start.toISOString();
@@ -47,10 +64,7 @@ export async function buildReport(query: ReportQuery): Promise<ReportData> {
   let people = new Map<string, { name: string }>();
 
   if (query.scope === "org" && query.organizationId) {
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("id,name")
-      .eq("organization_id", query.organizationId);
+    const profiles = await teamPeople(query.organizationId);
 
     for (const profile of profiles ?? []) {
       people.set(profile.id as string, { name: profile.name as string });
@@ -66,16 +80,15 @@ export async function buildReport(query: ReportQuery): Promise<ReportData> {
       };
     }
 
-    request = request.in("user_id", ids);
+    request = request
+      .in("user_id", ids)
+      .or(`organization_id.eq.${query.organizationId},organization_id.is.null`);
   } else {
     request = request.or(`user_id.eq.${query.userId},assignee_id.eq.${query.userId}`);
 
     // Names for the assignee/creator columns of "my tasks" reports.
     if (query.organizationId) {
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("id,name")
-        .eq("organization_id", query.organizationId);
+      const profiles = await teamPeople(query.organizationId);
 
       for (const profile of profiles ?? []) {
         people.set(profile.id as string, { name: profile.name as string });

@@ -7,7 +7,7 @@ import {
   attachmentUploadUrl,
   removeAttachmentObject,
 } from "@/app/actions/attachments";
-import { contentKey, keys, previousKeys } from "@/lib/keys";
+import { activeTeam, contentKey, keyForTeam, keys, readingKeys } from "@/lib/keys";
 import { localdb } from "@/lib/localdb";
 import { MAX_ATTACHMENT_BYTES, type Attachment } from "@/lib/taskModel";
 
@@ -42,10 +42,17 @@ export async function addAttachment(
     return { error: `“${file.name}” is over the 10 MB limit.` };
   }
 
-  const key = contentKey();
+  // The task's own team key, so every teammate who can open the task can
+  // open its files.
+  const task = await localdb.todos.get(todoId);
+  const key = keyForTeam(task?.organization_id ?? activeTeam());
 
   if (!guest && !key) {
-    return { error: "Your tasks are still opening. Try again in a moment." };
+    return {
+      error: task?.organization_id && contentKey()
+        ? "This task belongs to another of your teams, and its key has not reached this device yet."
+        : "Your tasks are still opening. Try again in a moment.",
+    };
   }
 
   const bytes = await file.arrayBuffer();
@@ -123,11 +130,10 @@ export async function readAttachment(
     throw new Error("Your tasks are still opening. Try again in a moment.");
   }
 
-  // The content key; the personal key (attached while the account was
-  // personal); then keys from before a "start over" the user opened again.
-  const candidates = [session.orgKey, session.dek, ...previousKeys()].filter(
-    (key): key is CryptoKey => Boolean(key),
-  );
+  // The active team's key; the personal key (attached while the account was
+  // personal); the user's other teams' keys; then keys from before a
+  // "start over" the user opened again.
+  const candidates = readingKeys();
 
   for (const key of candidates) {
     try {

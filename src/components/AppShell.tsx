@@ -10,6 +10,7 @@ import { ConfirmForm } from "@/components/ConfirmForm";
 import { Icon } from "@/components/icons";
 import { PremiumButton, PremiumMark } from "@/components/billing/PlanContext";
 import { NotificationBell } from "@/components/NotificationBell";
+import { TeamSwitcher } from "@/components/TeamSwitcher";
 import { clearOfflineSession } from "@/lib/offlineSession";
 import { clearKeys } from "@/lib/keys";
 import { drainBeforeSignOut } from "@/lib/sync";
@@ -100,7 +101,7 @@ export function Sidebar({
         <span className="workspace-avatar"><Icon name="sprint" /></span>
         <span className="workspace-meta">
           <strong>{user.organization?.name ?? "Scrum Master"}</strong>
-          <small>Workspace</small>
+          <TeamSwitcher user={user} />
         </span>
         <AccountSwitcher user={user} isGuest={isGuest} />
       </div>

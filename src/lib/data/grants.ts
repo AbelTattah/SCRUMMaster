@@ -1,3 +1,4 @@
+import { listMemberIds } from "@/lib/data/memberships";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export interface MemberGrantStatus {
@@ -18,12 +19,7 @@ export async function memberGrantStatus(
   excludeId: string,
 ): Promise<Record<string, MemberGrantStatus>> {
   const supabase = await createServerSupabaseClient();
-  const { data: profiles } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("organization_id", organizationId)
-    .neq("id", excludeId);
-  const ids = (profiles ?? []).map((profile: { id: string }) => profile.id);
+  const ids = (await listMemberIds(organizationId)).filter((id) => id !== excludeId);
 
   if (ids.length === 0) {
     return {};

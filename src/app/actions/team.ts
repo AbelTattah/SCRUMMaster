@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireOnboardedUser } from "@/lib/auth";
+import { isMember } from "@/lib/data/memberships";
 import { addMemberToOrganization, removeMemberFromOrganization } from "@/lib/members";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -23,11 +24,14 @@ async function memberInOrganization(
   memberId: string,
   organizationId: string,
 ): Promise<{ name: string } | null> {
+  if (!(await isMember(organizationId, memberId))) {
+    return null;
+  }
+
   const { data } = await (await createServerSupabaseClient())
     .from("profiles")
     .select("name")
     .eq("id", memberId)
-    .eq("organization_id", organizationId)
     .maybeSingle<{ name: string }>();
 
   return data ?? null;
@@ -73,11 +77,38 @@ export async function addMember(formData: FormData): Promise<void> {
       );
     case "duplicate":
       back("notice", `${result.name} is already a member of this organization.`);
-    case "elsewhere":
-      back("error", "That account already belongs to another organization.");
     default:
       back("error", result.message);
   }
+}
+
+/**
+ * Open another of your teams. The client reloads afterwards, so the app and
+ * its encryption keys start over in the chosen team.
+ */
+export async function switchOrganization(organizationId: string): Promise<{ error: string | null }> {
+  const current = await requireOnboardedUser();
+
+  if (!isUuid(organizationId) || !(await isMember(organizationId, current.id))) {
+    return { error: "You are not a member of that team." };
+  }
+
+  if (current.organization?.id === organizationId) {
+    return { error: null };
+  }
+
+  // The database allows this only for a team the user belongs to.
+  const { error } = await (await createServerSupabaseClient())
+    .from("profiles")
+    .update({ organization_id: organizationId })
+    .eq("id", current.id);
+
+  if (error) {
+    return { error: "Could not switch teams. Try again." };
+  }
+
+  revalidatePath("/", "layout");
+  return { error: null };
 }
 
 export async function removeMember(formData: FormData): Promise<void> {
@@ -103,7 +134,7 @@ export async function removeMember(formData: FormData): Promise<void> {
     back("error", "That member is no longer in this organization.");
   }
 
-  const { error } = await removeMemberFromOrganization(memberId);
+  const { error } = await removeMemberFromOrganization(memberId, current.organization.id);
 
   revalidatePath("/", "layout");
 

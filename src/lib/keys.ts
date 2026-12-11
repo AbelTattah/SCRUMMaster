@@ -61,6 +61,7 @@ import {
   getKeyring,
   getOrgKeyState,
   listMembersNeedingOrgKey,
+  listMyOrgKeyGrants,
   publishIdentity,
   readKeyRequest,
   resetIdentity,
@@ -145,6 +146,52 @@ export function orgKey(): CryptoKey | null {
 }
 
 /**
+ * Keys of every team this person belongs to, by organization id (the active
+ * team's included). Tasks remember their team, so a task is always encrypted
+ * with its own team's key, whichever team is open.
+ */
+const teamKeys = new Map<string, CryptoKey>();
+let activeTeamId: string | null = null;
+
+/** The team the app is working in right now. */
+export function activeTeam(): string | null {
+  return activeTeamId;
+}
+
+/**
+ * The key for content of the given team; null means a personal task, which
+ * uses the current content key. Returns null when that team's key has not
+ * reached this device (the task must not be re-encrypted with another key).
+ */
+export function keyForTeam(orgId: string | null | undefined): CryptoKey | null {
+  if (!session) {
+    return null;
+  }
+
+  if (!orgId) {
+    return contentKey();
+  }
+
+  if (orgId === activeTeamId && session.orgKey) {
+    return session.orgKey;
+  }
+
+  return teamKeys.get(orgId) ?? null;
+}
+
+/** Every key that may open task content, most likely first. */
+export function readingKeys(): CryptoKey[] {
+  const all = [session?.orgKey, session?.dek, ...teamKeys.values(), ...previous];
+
+  return all.filter((key, index): key is CryptoKey => Boolean(key) && all.indexOf(key) === index);
+}
+
+/** Teams whose key this device holds (for granting newcomers). */
+export function heldTeamKeys(): [string, CryptoKey][] {
+  return [...teamKeys.entries()];
+}
+
+/**
  * The key that encrypts task content: the organization key inside an
  * organization, the personal data key otherwise.
  */
@@ -179,6 +226,9 @@ export async function snapshotAccountKeys(): Promise<AccountKeySnapshot> {
 export async function activateAccountKeys(snapshot: AccountKeySnapshot): Promise<void> {
   session = null;
   previous = [];
+  teamKeys.clear();
+  activeTeamId = null;
+  void deleteMeta(TEAM_KEYS_CACHE);
   materialCache = null;
 
   if (snapshot.keys) {
@@ -205,6 +255,8 @@ interface StoredKeys {
 }
 
 const ORG_KEY_CACHE = "org_key";
+/** Device copies of the user's other teams' keys: { [orgId]: raw key }. */
+const TEAM_KEYS_CACHE = "team_keys";
 const ORG_SELF_GRANTED = "org_self_granted";
 const IDENTITY_PUBLISHED = "identity_published";
 
@@ -223,9 +275,12 @@ async function readStoredKeys(): Promise<StoredKeys | null> {
 export function clearKeys(): void {
   session = null;
   previous = [];
+  teamKeys.clear();
+  activeTeamId = null;
   materialCache = null;
   void deleteMeta("keys");
   void deleteMeta(ORG_KEY_CACHE);
+  void deleteMeta(TEAM_KEYS_CACHE);
 }
 
 /* ------------------------------------------------------------- material */
@@ -318,7 +373,83 @@ async function openLocalOrgKey(mat: CryptoMaterial | null, ctx: OrgContext): Pro
     }
   }
 
+  // A team this device opened before, while another team was active.
+  const copies = await getMeta<Record<string, string>>(TEAM_KEYS_CACHE);
+
+  if (ctx.orgId && copies?.[ctx.orgId]) {
+    try {
+      return await importDek(copies[ctx.orgId]);
+    } catch {
+      // fall through
+    }
+  }
+
   return null;
+}
+
+/**
+ * Open the keys of all the user's teams: device copies first (offline), then
+ * the grants on the server. Lets tasks from every team be read and edited
+ * with their own key, whichever team is active.
+ */
+async function loadTeamKeys(ctx: OrgContext): Promise<void> {
+  const current = session;
+
+  if (!current) {
+    return;
+  }
+
+  activeTeamId = ctx.orgId ?? null;
+  teamKeys.clear();
+
+  if (current.orgKey && ctx.orgId) {
+    teamKeys.set(ctx.orgId, current.orgKey);
+  }
+
+  const copies = (await getMeta<Record<string, string>>(TEAM_KEYS_CACHE)) ?? {};
+
+  for (const [orgId, raw] of Object.entries(copies)) {
+    if (!teamKeys.has(orgId)) {
+      try {
+        teamKeys.set(orgId, await importDek(raw));
+      } catch {
+        // a damaged copy — the server grant below replaces it
+      }
+    }
+  }
+
+  let grants: { organizationId: string; grant: string }[] = [];
+
+  try {
+    grants = await listMyOrgKeyGrants();
+  } catch {
+    // offline — the device copies are all there is
+  }
+
+  if (session !== current) {
+    return; // locked or switched accounts meanwhile
+  }
+
+  const fresh: Record<string, string> = {};
+
+  for (const { organizationId, grant } of grants) {
+    try {
+      const key = teamKeys.get(organizationId) ?? (await openOrgGrant(current.priv, grant));
+
+      teamKeys.set(organizationId, key);
+      fresh[organizationId] = await rawKey(key);
+    } catch {
+      // a grant for keys this account no longer has — a teammate grants again
+    }
+  }
+
+  if (grants.length > 0) {
+    // The server's list is the truth: copies of teams the user left go.
+    await setMeta(TEAM_KEYS_CACHE, fresh);
+  }
+
+  void import("@/lib/sync").then((sync) => sync.refreshViews()).catch(() => undefined);
+  void grantPendingMembers();
 }
 
 /**
@@ -478,15 +609,27 @@ export async function grantPendingMembers(): Promise<number> {
   granting = true;
 
   try {
-    const needed = await listMembersNeedingOrgKey();
     let granted = 0;
+    // The active team, plus any other team whose key this device holds, so
+    // newcomers are not left waiting while their teammates work elsewhere.
+    const teams = new Map<string | undefined, CryptoKey>([[undefined, current.orgKey]]);
 
-    for (const member of needed) {
-      const grant = await grantOrgKey(member.pub, current.orgKey);
-      const { error } = await addOrgKeyGrant({ userId: member.id, grant });
+    for (const [orgId, key] of teamKeys) {
+      if (orgId !== activeTeamId) {
+        teams.set(orgId, key);
+      }
+    }
 
-      if (!error) {
-        granted += 1;
+    for (const [organizationId, key] of teams) {
+      const needed = await listMembersNeedingOrgKey(organizationId);
+
+      for (const member of needed) {
+        const grant = await grantOrgKey(member.pub, key);
+        const { error } = await addOrgKeyGrant({ userId: member.id, grant, organizationId });
+
+        if (!error) {
+          granted += 1;
+        }
       }
     }
 
@@ -549,6 +692,7 @@ async function finishUnlock(
   }
 
   void loadPreviousKeys();
+  void loadTeamKeys(ctx);
   return { error: null };
 }
 
@@ -914,6 +1058,7 @@ export async function restoreFromDevice(ctx: OrgContext): Promise<boolean> {
     }
 
     void loadPreviousKeys();
+    void loadTeamKeys(ctx);
     return true;
   } catch (error) {
     session = null;

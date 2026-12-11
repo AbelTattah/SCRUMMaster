@@ -421,7 +421,12 @@ export async function resetIdentity(input: { pub: string; salt: string }): Promi
     const orgId = current.organization.id;
     const [grants, teammates] = await Promise.all([
       supabase.from("organization_key_grants").select("user_id").eq("organization_id", orgId).limit(1),
-      supabase.from("profiles").select("id").eq("organization_id", orgId).neq("id", current.id).limit(1),
+      supabase
+        .from("organization_members")
+        .select("user_id")
+        .eq("organization_id", orgId)
+        .neq("user_id", current.id)
+        .limit(1),
     ]);
 
     if (!grants.error && !teammates.error && !grants.data?.length && !teammates.data?.length) {
@@ -692,21 +697,64 @@ export async function getOrgKeyState(): Promise<OrgKeyState> {
   }
 }
 
-/** Grant the organization key (locked to their public key) to a member, or the owner to themself. */
-export async function addOrgKeyGrant(input: { userId: string; grant: string }): Promise<{ error: string | null }> {
-  if (!UUID.test(input.userId) || !isSealed(input.grant, 2048)) {
+/**
+ * Every team key granted to me, one per team I belong to. Opening them lets
+ * this device read tasks from all of my teams, not just the active one.
+ */
+export async function listMyOrgKeyGrants(): Promise<{ organizationId: string; grant: string }[]> {
+  try {
+    const current = await getCurrentUser();
+
+    if (!current) {
+      return [];
+    }
+
+    const { data, error } = await (await createServerSupabaseClient())
+      .from("organization_key_grants")
+      .select("organization_id,grant_blob")
+      .eq("user_id", current.id);
+
+    if (error) {
+      return [];
+    }
+
+    return (data ?? []).map((row: { organization_id: string; grant_blob: string }) => ({
+      organizationId: row.organization_id,
+      grant: row.grant_blob,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Grant a team's key (locked to their public key) to a member, or the owner
+ * to themself. Defaults to the active team; row level security checks that
+ * both people belong to the team.
+ */
+export async function addOrgKeyGrant(input: {
+  userId: string;
+  grant: string;
+  organizationId?: string;
+}): Promise<{ error: string | null }> {
+  if (
+    !UUID.test(input.userId) ||
+    !isSealed(input.grant, 2048) ||
+    (input.organizationId !== undefined && !UUID.test(input.organizationId))
+  ) {
     return { error: "Invalid grant." };
   }
 
   const current = await getCurrentUser();
+  const organizationId = input.organizationId ?? current?.organization?.id;
 
-  if (!current?.organization) {
+  if (!current || !organizationId) {
     return { error: "You are not in an organization." };
   }
 
   const supabase = await createServerSupabaseClient();
   const { error } = await supabase.from("organization_key_grants").insert({
-    organization_id: current.organization.id,
+    organization_id: organizationId,
     user_id: input.userId,
     grant_blob: input.grant,
     granted_by: current.id,
@@ -716,23 +764,24 @@ export async function addOrgKeyGrant(input: { userId: string; grant: string }): 
   return { error: error && error.code !== "23505" ? error.message : null };
 }
 
-/** Teammates who have published a public key but hold no grant yet. */
-export async function listMembersNeedingOrgKey(): Promise<{ id: string; pub: string }[]> {
+/** Teammates (of the active team, or of the given one) who have a public key but no grant yet. */
+export async function listMembersNeedingOrgKey(organizationId?: string): Promise<{ id: string; pub: string }[]> {
   try {
     const current = await getCurrentUser();
+    const orgId = organizationId ?? current?.organization?.id;
 
-    if (!current?.organization) {
+    if (!current || !orgId || !UUID.test(orgId)) {
       return [];
     }
 
     const supabase = await createServerSupabaseClient();
-    const orgId = current.organization.id;
+    // Row level security only shows memberships of teams the caller is on.
     const { data: members } = await supabase
-      .from("profiles")
-      .select("id")
+      .from("organization_members")
+      .select("user_id")
       .eq("organization_id", orgId)
-      .neq("id", current.id);
-    const ids = (members ?? []).map((member: { id: string }) => member.id);
+      .neq("user_id", current.id);
+    const ids = (members ?? []).map((member: { user_id: string }) => member.user_id);
 
     if (ids.length === 0) {
       return [];

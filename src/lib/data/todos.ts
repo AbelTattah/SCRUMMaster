@@ -1,5 +1,6 @@
 import { cache } from "react";
 
+import { isMember, listMemberIds } from "@/lib/data/memberships";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isActive } from "@/lib/taskModel";
 import type {
@@ -110,15 +111,15 @@ export async function findManagedTodo(
     return { todo: data, role: "assignee" };
   }
 
+  // The owner manages their team's tasks (a task's team is fixed when it is
+  // written; older personal tasks fall back to the creator's membership).
   if (current.isOwner && current.organization) {
-    const { data: member } = await (await createServerSupabaseClient())
-      .from("profiles")
-      .select("id")
-      .eq("id", data.user_id)
-      .eq("organization_id", current.organization.id)
-      .maybeSingle<{ id: string }>();
+    const teamId = (data as { organization_id?: string | null }).organization_id ?? null;
+    const managed =
+      teamId === current.organization.id ||
+      (teamId === null && (await isMember(current.organization.id, data.user_id)));
 
-    if (member) {
+    if (managed) {
       return { todo: data, role: "owner" };
     }
   }
@@ -162,11 +163,14 @@ export async function listTeamTodos(
   query = "",
 ): Promise<{ members: Assignee[]; todos: TeamTodo[] }> {  const admin = await createServerSupabaseClient();
 
-  const { data: profiles } = await admin
-    .from("profiles")
-    .select("id,name,avatar_url")
-    .eq("organization_id", organizationId)
-    .order("name", { ascending: true });
+  const memberIds = await listMemberIds(organizationId);
+  const { data: profiles } = memberIds.length
+    ? await admin
+        .from("profiles")
+        .select("id,name,avatar_url")
+        .in("id", memberIds)
+        .order("name", { ascending: true })
+    : { data: [] };
 
   const members = (profiles ?? []) as Assignee[];
   const ids = members.map((member) => member.id);
@@ -175,7 +179,12 @@ export async function listTeamTodos(
     return { members, todos: [] };
   }
 
-  let request = admin.from("todos").select("*").in("user_id", ids);
+  // This team's tasks (and members' older tasks from before teams were tracked).
+  let request = admin
+    .from("todos")
+    .select("*")
+    .in("user_id", ids)
+    .or(`organization_id.eq.${organizationId},organization_id.is.null`);
 
   if (page === "completed") {
     request = request.eq("completed", true);
@@ -231,13 +240,17 @@ export interface TodoState {
   priority?: number | null;
   status?: "todo" | "in_progress" | null;
   details?: string | null;
+  /** Set on insert, or once when a personal task joins a team. */
+  organization_id?: string | null;
 }
 
 function extraColumns(state: TodoState) {
-  const { due_date, priority, status, details } = state;
+  const { due_date, priority, status, details, organization_id } = state;
 
   return Object.fromEntries(
-    Object.entries({ due_date, priority, status, details }).filter(([, value]) => value !== undefined),
+    Object.entries({ due_date, priority, status, details, organization_id }).filter(
+      ([, value]) => value !== undefined,
+    ),
   );
 }
 
