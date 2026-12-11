@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { sendMail } from "@/lib/mail";
 import { siteUrl } from "@/lib/env";
+import { memberSlotError } from "@/lib/data/billing";
 import { findProfileByEmail, updateProfile } from "@/lib/data/profiles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Organization } from "@/lib/types";
@@ -29,6 +30,15 @@ export async function addMemberToOrganization(
   const admin = createAdminClient();
 
   const existing = await findProfileByEmail(email);
+
+  // Someone already in an organization is reported below; anyone else needs a seat.
+  if (!existing?.organization_id) {
+    const blocked = await memberSlotError(organization);
+
+    if (blocked) {
+      return { status: "error", message: blocked };
+    }
+  }
 
   if (existing) {
     if (existing.organization_id === organization.id) {

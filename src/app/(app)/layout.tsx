@@ -11,6 +11,9 @@ import { OfflineSessionSync } from "@/components/OfflineSessionSync";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Toaster } from "@/components/Toaster";
+import { TrialBanner } from "@/components/TrialBanner";
+import { UNRESTRICTED, billingEnabled } from "@/lib/billing";
+import { getEntitlement } from "@/lib/data/billing";
 import { getCurrentUser, requireOnboardedUser } from "@/lib/auth";
 import type { Counts, NotificationItem } from "@/lib/types";
 import { countTodos } from "@/lib/data/todos";
@@ -64,6 +67,12 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   const unread = notifications.filter((item) => !item.read).length;
 
+  // Only whoever pays sees the countdown.
+  const plan =
+    current && billingEnabled() && (!user.organization || user.isOwner)
+      ? await safeServer(() => getEntitlement(user.id), UNRESTRICTED)
+      : UNRESTRICTED;
+
   const shell = (
     <>
       {current ? <OfflineSessionSync user={current} /> : null}
@@ -81,6 +90,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
         {!isGuest ? <NotificationsBanner /> : null}
         <OfflineBanner />
+        {plan.status === "trial" ? <TrialBanner daysLeft={plan.trialDaysLeft} /> : null}
 
         <main className="content">{children}</main>
       </div>

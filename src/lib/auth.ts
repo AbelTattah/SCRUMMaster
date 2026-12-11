@@ -8,7 +8,7 @@ import {
   OFFLINE_SESSION_COOKIE,
   decodeSession,
 } from "@/lib/offlineSession";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { CurrentUser, Organization, Profile } from "@/lib/types";
 
@@ -195,7 +195,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   try {
     let profile = await getProfile(authUser.id);
 
-    if (!profile) {
+    if (!profile && hasAdminKey()) {
       const name =
         (typeof authUser.user_metadata?.name === "string" && authUser.user_metadata.name) ||
         authUser.email.split("@")[0];
@@ -218,7 +218,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     }
 
     // First authenticated load of an invitee: the invitation has been used.
-    if (profile.invited_at) {
+    if (profile.invited_at && hasAdminKey()) {
       profile = { ...profile, invited_at: null };
 
       await createAdminClient()

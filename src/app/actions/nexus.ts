@@ -1,6 +1,7 @@
 "use server";
 
 import { requireOnboardedUser } from "@/lib/auth";
+import { canUseTeam } from "@/lib/data/billing";
 import {
   assignTodoToNexusStream,
   createNexusStream,
@@ -24,6 +25,10 @@ export async function createNexusStreamAction(
     return null;
   }
 
+  if (!(await canUseTeam(current))) {
+    return null;
+  }
+
   return createNexusStream(organizationId, name.trim() || "New stream", purpose);
 }
 
@@ -43,7 +48,7 @@ export async function assignTodoToNexusStreamAction(
 ) {
   const current = await requireOnboardedUser();
 
-  if (!current.organization) {
+  if (!current.organization || !(await canUseTeam(current))) {
     return false;
   }
 

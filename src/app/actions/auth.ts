@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 
 import { getCurrentUser, requireUser } from "@/lib/auth";
 import { saveCryptoMaterial } from "@/app/actions/crypto";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { findProfileByEmail, updateProfile } from "@/lib/data/profiles";
 import { createOrganization } from "@/lib/data/organizations";
@@ -62,8 +62,9 @@ export async function signIn(formData: FormData): Promise<SignInResult> {
     return failed("Those credentials do not match an account.");
   }
 
-  const admin = createAdminClient();
-  const { data: profile } = await admin
+  // The user's own session can read their profile and organization, so signing
+  // in works without the service-role key (the desktop app has none).
+  const { data: profile } = await supabase
     .from("profiles")
     .select("name, onboarding_complete, organization_id")
     .eq("id", data.user.id)
@@ -72,7 +73,7 @@ export async function signIn(formData: FormData): Promise<SignInResult> {
   let isOwner = false;
 
   if (profile?.organization_id) {
-    const { data: organization } = await admin
+    const { data: organization } = await supabase
       .from("organizations")
       .select("owner_id")
       .eq("id", profile.organization_id)
@@ -132,6 +133,10 @@ export async function registerStepOne(formData: FormData): Promise<RegisterResul
     }
 
     crypto[key] = value;
+  }
+
+  if (!hasAdminKey()) {
+    return { error: `Create your account at ${siteUrl()}/register, then sign in here.` };
   }
 
   if (name === "" || name.length > 60) {
@@ -251,6 +256,10 @@ export async function requestPasswordReset(formData: FormData): Promise<void> {
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     back("/forgot-password", "error", "Enter a valid email address.");
+  }
+
+  if (!hasAdminKey()) {
+    back("/forgot-password", "error", "Reset your password on the Scrum Master website.");
   }
 
   const profile = await findProfileByEmail(email);

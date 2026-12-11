@@ -37,10 +37,16 @@ fs.cpSync(path.join(root, "public"), path.join(standalone, "public"), { recursiv
 // makes the app genuinely offline-first: the shell, the encrypted task
 // mirror and the sync outbox all live on this device.
 //
-// NOTE: this copy includes SUPABASE_SERVICE_ROLE_KEY, which bypasses row
-// level security. Acceptable for a personal desktop build; for a
-// distributable build, switch to row-level security (option 2) and ship
-// only the anon key.
+// Only public values are bundled. SUPABASE_SERVICE_ROLE_KEY must never be
+// added here: anyone can unpack the installer and read it.
+// Next copies .env files into the standalone output; remove them all so only
+// the filtered copy written below can ship.
+for (const name of fs.readdirSync(standalone)) {
+  if (name === ".env" || name.startsWith(".env.")) {
+    fs.rmSync(path.join(standalone, name), { force: true });
+  }
+}
+
 const envFile = path.join(root, ".env.local");
 if (fs.existsSync(envFile)) {
   const SAFE_KEYS = new Set([
@@ -50,7 +56,6 @@ if (fs.existsSync(envFile)) {
     "NEXT_PUBLIC_VAPID_PUBLIC_KEY",
     "APP_TIMEZONE",
     "MAIL_FROM",
-    "SUPABASE_SERVICE_ROLE_KEY",
   ]);
   const lines = fs.readFileSync(envFile, "utf8").split(/\r?\n/);
   const safe = lines.filter((line) => {

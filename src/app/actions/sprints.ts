@@ -1,6 +1,7 @@
 "use server";
 
 import { requireOnboardedUser } from "@/lib/auth";
+import { canUseTeam } from "@/lib/data/billing";
 import {
   createSprint as createSprintRecord,
   listSprints as listSprintsRecord,
@@ -15,12 +16,22 @@ export async function loadSprintsSync() {
 
 export async function createSprintAction(name: string, goal: string | null, startDate: string, endDate: string) {
   const current = await requireOnboardedUser();
+
+  if (!(await canUseTeam(current))) {
+    return "upgrade" as const;
+  }
+
   const sprint = await createSprintRecord(current.id, name, goal, startDate, endDate);
   return sprint;
 }
 
 export async function updateSprintStatusAction(sprintId: string, status: "planned" | "active" | "completed") {
   const current = await requireOnboardedUser();
+
+  if (!(await canUseTeam(current))) {
+    return false;
+  }
+
   return updateSprintStatusRecord(sprintId, status);
 }
 

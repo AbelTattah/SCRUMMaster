@@ -15,6 +15,7 @@ import {
   Wifi,
   Zap,
 } from "lucide-react";
+import { billingEnabled } from "@/lib/billing";
 
 export const metadata: Metadata = {
   title: "Scrum Master — tasks, teams and stand-up reports",
@@ -49,6 +50,11 @@ export default function LandingPage() {
             <Link href="/downloads" className="text-sm text-neutral-600 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white">
               Download
             </Link>
+            {billingEnabled() ? (
+              <Link href="/pricing" className="text-sm text-neutral-600 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white">
+                Pricing
+              </Link>
+            ) : null}
             <Link href="#faq" className="text-sm text-neutral-600 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white">
               FAQ
             </Link>
@@ -469,6 +475,9 @@ export default function LandingPage() {
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-900 dark:text-white">Resources</h3>
               <ul className="mt-3 space-y-2 text-sm text-neutral-600 dark:text-neutral-400">
+                {billingEnabled() ? (
+                  <li><Link href="/pricing" className="transition-colors hover:text-neutral-900 dark:hover:text-white">Pricing</Link></li>
+                ) : null}
                 <li><Link href="#faq" className="transition-colors hover:text-neutral-900 dark:hover:text-white">FAQ</Link></li>
                 <li><Link href="/landing" className="transition-colors hover:text-neutral-900 dark:hover:text-white">Landing</Link></li>
               </ul>

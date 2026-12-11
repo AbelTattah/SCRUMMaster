@@ -47,6 +47,11 @@ Built against the [Scrum Guide 2020](https://www.scrum.org/resources/scrum-guide
 | **Evidence-Based Management** | Current value, unrealized value, ability to innovate, time to market |
 | **Nexus** | Integration, Architecture & Quality and Governance streams for teams scaling beyond one |
 
+## Pricing and self-hosting
+
+Self-hosting is free, with every feature. The hosted service can charge for team
+features; see [docs/billing.md](./docs/billing.md).
+
 ## Tech stack
 
 - **Frontend:** Next.js 16 (App Router), React 19, Tailwind CSS 4, shadcn/ui

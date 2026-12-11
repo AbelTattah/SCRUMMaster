@@ -1,3 +1,4 @@
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { Member, Profile, ScrumRole } from "@/lib/types";
 
@@ -15,7 +16,11 @@ export async function updateProfile(
   id: string,
   values: Partial<Pick<Profile, "name" | "email" | "avatar_url" | "organization_id" | "onboarding_complete">>,
 ): Promise<{ error: string | null }> {
-  const { error } = await (await createServerSupabaseClient()).from("profiles").update(values).eq("id", id);
+  // Membership is blocked for user sessions by a database trigger, so those
+  // writes use the service role. Callers must have authorized them first.
+  const client =
+    "organization_id" in values ? createAdminClient() : await createServerSupabaseClient();
+  const { error } = await client.from("profiles").update(values).eq("id", id);
 
   return { error: error?.message ?? null };
 }
@@ -33,12 +38,7 @@ export async function setOrganization(
   id: string,
   organizationId: string | null,
 ): Promise<{ error: string | null }> {
-  const { error } = await (await createServerSupabaseClient())
-    .from("profiles")
-    .update({ organization_id: organizationId })
-    .eq("id", id);
-
-  return { error: error?.message ?? null };
+  return updateProfile(id, { organization_id: organizationId });
 }
 
 export async function listMembers(organizationId: string, ownerId: string): Promise<Member[]> {

@@ -1,4 +1,4 @@
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 export interface MemberGrantStatus {
   /** The member's raw ECDH public key (plain — safe to send to the owner). */
@@ -18,6 +18,10 @@ export async function memberGrantStatus(
   organizationId: string,
   excludeId: string,
 ): Promise<Record<string, MemberGrantStatus>> {
+  if (!hasAdminKey()) {
+    return {};
+  }
+
   const supabase = await createServerSupabaseClient();
   const { data: profiles } = await supabase
     .from("profiles")

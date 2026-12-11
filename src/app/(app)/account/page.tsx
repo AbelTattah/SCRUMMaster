@@ -27,6 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getCurrentUser, requireOnboardedUser } from "@/lib/auth";
+import { billingEnabled } from "@/lib/billing";
 import { listMembers } from "@/lib/data/profiles";
 import { avatarUrl, firstParam } from "@/lib/utils";
 
@@ -106,6 +107,12 @@ export default async function AccountPage({
         >
           Organization
         </Link>
+
+        {billingEnabled() ? (
+          <Link className="page-tab" href="/billing">
+            Billing
+          </Link>
+        ) : null}
       </nav>
 
       {tab === "organization" ? (

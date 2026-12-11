@@ -11,6 +11,7 @@
  */
 import { loadTeamTodosSync, loadTodosSync, pushTodos, type PushOp } from "@/app/actions/sync";
 import { loadSprintsSync, createSprintAction, updateSprintStatusAction, assignTodoToSprintAction } from "@/app/actions/sprints";
+import { toast } from "@/components/Toaster";
 import { flushUploads } from "@/lib/attachments";
 import { decryptField, encryptField, isEncrypted, UNREADABLE } from "@/lib/crypto";
 import {
@@ -821,7 +822,11 @@ export async function createSprintLocal(name: string, goal: string | null, start
     void (async () => {
       try {
         const remote = await createSprintAction(name, goal, startDate, endDate);
-        if (remote && remote.id && remote.id !== local.id) {
+        if (remote === "upgrade") {
+          await localdb.sprints.delete(local.id);
+          notify();
+          toast("Sprints need the Team plan. See the Billing page.");
+        } else if (remote && remote.id && remote.id !== local.id) {
           // Reconcile to the server-assigned id when it differs.
           await localdb.sprints.delete(local.id);
           await localdb.sprints.put(remote as any);
