@@ -18,6 +18,7 @@ export interface MailMessage {
   subject: string;
   text: string;
   html?: string;
+  replyTo?: string;
   userId?: string | null;
 }
 
@@ -70,11 +71,11 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
 
   try {
     if (transport === "smtp") {
-      result = await sendSmtp(to, subject, message.text, message.html);
+      result = await sendSmtp(to, subject, message.text, message.html, message.replyTo);
     } else if (transport === "resend") {
-      result = await sendResend(to, subject, message.text, message.html);
+      result = await sendResend(to, subject, message.text, message.html, message.replyTo);
     } else {
-      result = await sendLog(to, subject, message.text);
+      result = await sendLog(to, subject, message.text, message.replyTo);
     }
   } catch (error) {
     result = {
@@ -96,11 +97,17 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
   return result;
 }
 
-async function sendLog(to: string, subject: string, text: string): Promise<MailResult> {
+async function sendLog(
+  to: string,
+  subject: string,
+  text: string,
+  replyTo?: string,
+): Promise<MailResult> {
   const entry =
     `===== ${new Date().toISOString()} =====\n` +
     `From: ${fromAddress()}\n` +
     `To: ${to}\n` +
+    (replyTo ? `Reply-To: ${replyTo}\n` : "") +
     `Subject: ${subject}\n\n` +
     `${text}\n\n`;
 
@@ -121,6 +128,7 @@ async function sendResend(
   subject: string,
   text: string,
   html?: string,
+  replyTo?: string,
 ): Promise<MailResult> {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -134,6 +142,7 @@ async function sendResend(
       subject,
       text,
       ...(html ? { html } : {}),
+      ...(replyTo ? { reply_to: replyTo } : {}),
     }),
   });
 
@@ -155,6 +164,7 @@ async function sendSmtp(
   subject: string,
   text: string,
   html?: string,
+  replyTo?: string,
 ): Promise<MailResult> {
   const secureMode = (process.env.SMTP_SECURE || "tls").toLowerCase();
 
@@ -177,6 +187,7 @@ async function sendSmtp(
     subject,
     text,
     ...(html ? { html } : {}),
+    ...(replyTo ? { replyTo } : {}),
   });
 
   return { ok: true, transport: "smtp" };

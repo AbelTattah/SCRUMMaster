@@ -103,3 +103,40 @@ export function trialEndingEmail(options: { link: string }): EmailBody {
     }),
   };
 }
+
+/**
+ * A support request is delivered to the team, with the sender as reply-to so a
+ * normal "Reply" in the inbox reaches them. The body is plain text on purpose:
+ * users paste error messages and logs, which must not be interpreted as HTML.
+ */
+export function supportRequestEmail(options: {
+  name: string;
+  email: string;
+  topic: string;
+  subject: string;
+  message: string;
+  userId: string | null;
+}): EmailBody {
+  const { name, email, topic, subject, message, userId } = options;
+
+  return {
+    subject: `[Support] ${subject}`,
+    text:
+      `From: ${name} <${email}>\n` +
+      `Topic: ${topic}\n` +
+      `Signed-in user: ${userId ?? "not signed in"}\n\n` +
+      `${message}\n\nScrum Master`,
+    html: renderEmail({
+      preheader: `New support request: ${subject}`,
+      heading: "New support request",
+      paragraphs: [
+        `From: ${name} (${email})`,
+        `Topic: ${topic}`,
+        `Signed-in user: ${userId ?? "not signed in"}`,
+        `Subject: ${subject}`,
+        message,
+      ],
+      note: "Reply to this email to answer the sender.",
+    }),
+  };
+}
