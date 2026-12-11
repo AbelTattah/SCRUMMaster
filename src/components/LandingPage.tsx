@@ -514,6 +514,7 @@ export default function LandingPage() {
                 ) : null}
                 <li><Link href="#faq" className="transition-colors hover:text-neutral-900 dark:hover:text-white">FAQ</Link></li>
                 <li><Link href="/landing" className="transition-colors hover:text-neutral-900 dark:hover:text-white">Landing</Link></li>
+                <li><Link href="/support" className="transition-colors hover:text-neutral-900 dark:hover:text-white">Support</Link></li>
               </ul>
             </div>
             <div>

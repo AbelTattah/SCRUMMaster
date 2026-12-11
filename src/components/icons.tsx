@@ -18,9 +18,17 @@ export type IconName =
   | "clock"
   | "kebab"
   | "sticky"
-  | "empty-bell";
+  | "empty-bell"
+  | "help";
 
 const paths: Record<IconName, ReactNode> = {
+  help: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+      <path d="M12 17h.01" />
+    </>
+  ),
   home: (
     <>
       <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />

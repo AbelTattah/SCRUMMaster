@@ -17,7 +17,7 @@ import { drainBeforeSignOut } from "@/lib/sync";
 import type { Counts, CurrentUser, NotificationItem, PageFilter } from "@/lib/types";
 import { avatarUrl } from "@/lib/utils";
 
-type AppView = "home" | "team" | "account" | "settings" | "notifications" | "reports" | "today" | "backlog" | "sprints";
+type AppView = "home" | "team" | "account" | "settings" | "notifications" | "reports" | "today" | "backlog" | "sprints" | "support";
 
 function hrefs(page: PageFilter, q: string) {
   const search = q ? `&q=${encodeURIComponent(q)}` : "";
@@ -47,6 +47,7 @@ function activeState(view: AppView, page: PageFilter) {
     sprints: view === "sprints",
     profile: view === "account",
     settings: view === "settings",
+    support: view === "support",
   };
 }
 
@@ -73,7 +74,9 @@ function useLocation() {
               ? "reports"
               : pathname === "/sprints"
                 ? "sprints"
-                : "home";
+                : pathname === "/support"
+                  ? "support"
+                  : "home";
 
   return { view, page, q };
 }
@@ -211,6 +214,14 @@ export function Sidebar({
             <span className="nav-label">{isGuest ? "Pricing" : "Billing"}</span>
           </Link>
         ) : null}
+        <Link
+          className={`nav-item${active.support ? " is-active" : ""}`}
+          href="/support"
+          aria-current={active.support ? "page" : undefined}
+        >
+          <Icon name="help" />
+          <span className="nav-label">Support</span>
+        </Link>
       </nav>
       </div>
 
