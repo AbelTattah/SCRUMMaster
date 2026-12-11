@@ -38,7 +38,7 @@ export default function PrivacyPage() {
           Privacy Policy
         </h1>
         <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-          Last updated: 8 November 2026
+          Last updated: 11 December 2026
         </p>
 
         <div className="prose prose-neutral dark:prose-invert mt-8 max-w-none space-y-6 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
@@ -77,6 +77,11 @@ export default function PrivacyPage() {
               <li>
                 <strong>Organisation data:</strong> organisation name, member list,
                 XP/level progress, invitation status.
+              </li>
+              <li>
+                <strong>Billing data:</strong> your plan, payment amounts and
+                references, and Paystack customer and subscription identifiers. Card
+                and mobile money details go to Paystack; we do not store them.
               </li>
               <li>
                 <strong>Technical data:</strong> IP address, browser/user-agent, device
@@ -135,7 +140,7 @@ export default function PrivacyPage() {
               We do not sell your data. We share it only with sub-processors
               necessary to run the service: hosting/database (Supabase), email
               delivery (Nodemailer-compatible transport), push delivery (web-push),
-              and error monitoring. All are bound by data-processing agreements.
+              payment processing (Paystack), and error monitoring. All are bound by data-processing agreements.
             </p>
             <p>
               Organisation owners can see all tasks in their organisation. Members

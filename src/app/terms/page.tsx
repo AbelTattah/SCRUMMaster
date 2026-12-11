@@ -31,7 +31,7 @@ export default function TermsPage() {
           Terms of Service
         </h1>
         <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-          Last updated: 8 November 2026
+          Last updated: 11 December 2026
         </p>
 
         <div className="mt-8 space-y-6 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
@@ -94,7 +94,27 @@ export default function TermsPage() {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">7. Availability &amp; disclaimer</h2>
+            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">7. Paid plans</h2>
+            <p>
+              New accounts get a 7-day trial of team features, with no card needed.
+              When it ends you move to the Free plan unless you pay. Nothing is
+              deleted. Current plans and prices, in Ghana cedis, are on our{" "}
+              <Link href="/pricing" className="underline underline-offset-4">
+                pricing page
+              </Link>
+              . An organisation owner&rsquo;s plan covers its members.
+            </p>
+            <p>
+              Payments are processed by Paystack. Card subscriptions renew
+              automatically each month or year until you cancel. You can cancel at
+              any time on the Billing page, and you keep your plan until the end of
+              the period you have paid for. Mobile money pays for one month or year
+              and does not renew.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">8. Availability &amp; disclaimer</h2>
             <p>
               The service is provided &ldquo;as is&rdquo; without warranties of any kind.
               We do not guarantee uninterrupted or error-free operation. To the
@@ -104,7 +124,7 @@ export default function TermsPage() {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">8. Termination</h2>
+            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">9. Termination</h2>
             <p>
               You may delete your account at any time. We may suspend or terminate
               accounts that violate these Terms. On termination, your data is deleted
@@ -113,7 +133,7 @@ export default function TermsPage() {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">9. Changes</h2>
+            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">10. Changes</h2>
             <p>
               We may update these Terms. Material changes will be announced in the
               app and by email. Continued use after changes constitutes acceptance.
@@ -121,7 +141,7 @@ export default function TermsPage() {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">10. Governing law</h2>
+            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">11. Governing law</h2>
             <p>
               These Terms are governed by the laws of the jurisdiction in which
               Scrum Master operates, without regard to conflict-of-law principles.
@@ -129,7 +149,7 @@ export default function TermsPage() {
           </section>
 
           <section>
-            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">11. Contact</h2>
+            <h2 className="text-lg font-semibold text-neutral-900 dark:text-white">12. Contact</h2>
             <p>
               Questions? Email{" "}
               <a href="mailto:legal@scrummaster.app" className="underline underline-offset-4">
