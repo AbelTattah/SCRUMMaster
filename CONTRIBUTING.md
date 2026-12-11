@@ -7,7 +7,7 @@ Thanks for your interest! Contributions are welcome.
 1. Fork the repo and clone your fork.
 2. Follow the setup in [README.md](./README.md).
 3. Create a branch: `git checkout -b feat/my-change`.
-4. Make your changes, run `npx tsc --noEmit` and `npm run build`.
+4. Make your changes, run `npm test`, `npm run build` and `npx tsc --noEmit`.
 5. Open a pull request against `main`.
 
 ## Guidelines
@@ -17,6 +17,12 @@ Thanks for your interest! Contributions are welcome.
 - Don't commit secrets (`.env.local`, service role keys).
 - Add or update tests where applicable.
 - For UI changes, verify both light and dark mode and mobile widths.
+
+## Merging
+
+`main` only changes through pull requests. A pull request needs a passing CI
+run, a code owner approval and all review comments resolved. Pull requests are
+squash-merged.
 
 ## Reporting bugs
 

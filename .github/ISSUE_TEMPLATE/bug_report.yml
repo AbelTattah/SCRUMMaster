@@ -1,0 +1,17 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected and actual behaviour
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Browser or desktop app, and operating system

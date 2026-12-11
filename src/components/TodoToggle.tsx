@@ -1,7 +1,8 @@
-﻿"use client";
+"use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
+import { toast } from "@/components/Toaster";
 import { toggleTodoLocal } from "@/lib/sync";
 
 /**
@@ -24,14 +25,11 @@ export function TodoToggle({
   returnTo?: string;
 }) {
   const [checked, setChecked] = useState(completed);
-  const pending = useRef(completed);
 
-  // Server/local truth arrives after the mirror reloads — adopt it, but only
-  // when nothing is in flight (the ref tracks the value we last requested).
+  // The prop only changes when the stored task does (this click, an undo, a
+  // pull), so it is always safe to adopt.
   useEffect(() => {
-    if (pending.current === completed) {
-      setChecked(completed);
-    }
+    setChecked(completed);
   }, [completed]);
 
   return (
@@ -45,14 +43,15 @@ export function TodoToggle({
         aria-label={`${checked ? "Mark as not completed" : "Mark as completed"}: ${title}`}
         onChange={(event) => {
           const next = event.currentTarget.checked;
-          pending.current = next;
           setChecked(next);
 
-          void toggleTodoLocal(todoId, next).catch(() => {
-            // Roll back the optimistic flip if the local write failed.
-            pending.current = !next;
-            setChecked(!next);
-          });
+          void toggleTodoLocal(todoId, next)
+            .then(() => {
+              if (next) {
+                toast("Task completed", () => void toggleTodoLocal(todoId, false));
+              }
+            })
+            .catch(() => setChecked(!next));
         }}
       />
     </form>

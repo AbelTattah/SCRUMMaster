@@ -2,32 +2,18 @@
 
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
 
-import { ConfirmForm } from "@/components/ConfirmForm";
 import { Icon } from "@/components/icons";
+import { DueChip, TaskMeta } from "@/components/TaskMeta";
 import { TodoToggle } from "@/components/TodoToggle";
-import { deleteTodoLocal, saveTodoLocal, setBlockerLocal } from "@/lib/sync";
+import { saveTodoLocal, setBlockerLocal } from "@/lib/sync";
+import { deleteTasks, duplicateTask, moveToStatus, setDueDate } from "@/lib/taskActions";
+import { dateKey, STATUSES, statusOf, type StatusKey } from "@/lib/taskModel";
 import { formatTimeRange } from "@/lib/time";
 import type { Assignee, TeamTodo, Todo } from "@/lib/types";
 import { avatarUrl } from "@/lib/utils";
 
 type RowTodo = Todo &
   Partial<Pick<TeamTodo, "owner_name" | "owner_avatar" | "assignee_name" | "assignee_avatar">>;
-
-type TaskStatus = { label: string; key: "done" | "blocked" | "progress" | "todo" };
-
-/** Status badge for the new table view, derived from the task's own state. */
-function statusOf(todo: RowTodo): TaskStatus {
-  if (todo.completed) return { label: "DONE", key: "done" };
-  if (todo.blocker) return { label: "BLOCKED", key: "blocked" };
-  if (todo.start_time) return { label: "IN PROGRESS", key: "progress" };
-  return { label: "TO DO", key: "todo" };
-}
-
-function createdLabel(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" });
-}
 
 interface Props {
   todo: RowTodo;
@@ -41,6 +27,12 @@ interface Props {
   canAssign: boolean;
   /** A notification deep-link opened this row: scroll to it and start editing. */
   focus?: boolean;
+  /** Open the detail panel. */
+  onOpen: (id: string, focusBlocker?: boolean) => void;
+  /** Bulk-select mode swaps the completion box for a selection box. */
+  selecting?: boolean;
+  selected?: boolean;
+  onSelect?: (id: string) => void;
 }
 
 /**
@@ -56,6 +48,10 @@ export function TaskRow({
   members,
   canAssign,
   focus = false,
+  onOpen,
+  selecting = false,
+  selected = false,
+  onSelect,
 }: Props) {
   const canManage = variant === "team" || todo.user_id === currentUserId;
 
@@ -229,6 +225,21 @@ export function TaskRow({
 
   const expanded = editingBlocker || error !== null;
   const status = statusOf(todo);
+  const kebabRef = useRef<HTMLDetailsElement>(null);
+  const view = todo as TeamTodo;
+
+  function menu(action: () => void) {
+    kebabRef.current?.removeAttribute("open");
+    action();
+  }
+
+  function changeStatus(next: StatusKey) {
+    if (next === "blocked") {
+      onOpen(todo.id, true);
+    } else {
+      moveToStatus(view, next);
+    }
+  }
 
   const timeEditor = (
     <span className="inline-times" onKeyDown={timeKeyDown}>
@@ -276,9 +287,27 @@ export function TaskRow({
     <div
       ref={rootRef}
       data-todo-id={todo.id}
-      className={`todo-item${variant === "team" ? " team-row" : ""}${expanded ? " is-expanded" : ""}`}
+      className={`todo-item${variant === "team" ? " team-row" : ""}${expanded ? " is-expanded" : ""}${todo.completed ? " is-done" : ""}${selected ? " is-selected" : ""}`}
+      onClick={(event) => {
+        // A click on the row itself (not on a control inside it) opens it.
+        const target = event.target as HTMLElement;
+        if (target.closest("button, a, input, select, textarea, summary, .todo-title")) return;
+        if (selecting) onSelect?.(todo.id);
+        else onOpen(todo.id);
+      }}
     >
-      <TodoToggle todoId={todo.id} completed={todo.completed} title={todo.title} />
+      {selecting ? (
+        <input
+          type="checkbox"
+          className="select-check"
+          checked={selected}
+          disabled={!canManage}
+          aria-label={`Select ${todo.title}`}
+          onChange={() => onSelect?.(todo.id)}
+        />
+      ) : (
+        <TodoToggle todoId={todo.id} completed={todo.completed} title={todo.title} />
+      )}
 
       <div className="todo-main">
         <div className="todo-line">
@@ -313,6 +342,9 @@ export function TaskRow({
           )}
 
           <span className="todo-tags">
+            <TaskMeta todo={view} />
+            <DueChip todo={view} className="due--inline" />
+
             {editingAssignee ? (
               <select
                 className="inline-select"
@@ -400,37 +432,45 @@ export function TaskRow({
             </span>
           )}
 
-          <details className="kebab">
+          <button
+            type="button"
+            className="row-open"
+            aria-label={`Open details for ${todo.title}`}
+            title="Open details"
+            onClick={() => onOpen(todo.id)}
+          >
+            ⤢
+          </button>
+
+          <details className="kebab" ref={kebabRef}>
             <summary aria-label="Task actions">
               <Icon name="kebab" fill="currentColor" />
             </summary>
 
             <div className="kebab-menu">
+              <button type="button" onClick={() => menu(() => onOpen(todo.id))}>
+                Open details
+              </button>
+
               {todo.completed ? null : (
-                <a
-                  href="#blocker"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    openBlocker();
-                  }}
-                >
+                <button type="button" onClick={() => menu(openBlocker)}>
                   {todo.blocker ? "Edit blocker" : "Blocker"}
-                </a>
+                </button>
               )}
 
               {canManage ? (
-                <ConfirmForm
-                  action={async () => {
-                    await deleteTodoLocal(todo.id);
-                  }}
-                  confirmTitle="Delete task?"
-                  confirmMessage={`Delete “${todo.title}”? This cannot be undone.`}
-                  confirmLabel="Delete"
-                >
-                  <button type="submit" className="danger">
+                <>
+                  <button type="button" onClick={() => menu(() => void duplicateTask(view))}>
+                    Duplicate
+                  </button>
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => menu(() => void deleteTasks([view]))}
+                  >
                     Delete
                   </button>
-                </ConfirmForm>
+                </>
               ) : null}
             </div>
           </details>
@@ -496,12 +536,29 @@ export function TaskRow({
       </div>
 
       <span className="task-status-cell">
-        <span className={`task-status task-status--${status.key}`}>
-          <Icon name={status.key === "done" ? "completed" : status.key === "blocked" ? "kebab" : "in-progress"} />
-          {status.label}
-        </span>
+        <select
+          className={`task-status task-status--${status}`}
+          value={status}
+          aria-label={`Status of ${todo.title}`}
+          onChange={(event) => changeStatus(event.target.value as StatusKey)}
+        >
+          {STATUSES.map((entry) => (
+            <option key={entry.key} value={entry.key}>
+              {entry.label}
+            </option>
+          ))}
+        </select>
       </span>
-      <span className="task-date-cell">{createdLabel(todo.created_at)}</span>
+      <span className="task-date-cell">
+        <input
+          type="date"
+          className={`due-input${todo.due_date ? "" : " is-empty"}${!todo.completed && todo.due_date && todo.due_date < dateKey(new Date()) ? " is-overdue" : ""}`}
+          value={todo.due_date ?? ""}
+          disabled={!canManage}
+          aria-label={`Due date of ${todo.title}`}
+          onChange={(event) => setDueDate(view, event.target.value || null)}
+        />
+      </span>
     </div>
   );
 }

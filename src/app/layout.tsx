@@ -7,6 +7,7 @@ import { CookieConsent } from "@/components/CookieConsent";
 import { OfflineHintSync } from "@/components/OfflineSessionSync";
 
 import "./globals.css";
+import "./workspace.css";
 
 export const metadata: Metadata = {
   title: {

@@ -13,6 +13,12 @@ titles are end-to-end encrypted; we can't read them.
 
 ## Features
 
+- **Three views** - list, drag-and-drop board and month calendar over the same tasks
+- **Task details** - due date, priority, labels, description and checklist (text is end-to-end encrypted)
+- **Attachments** - encrypted files on a task (10 MB each, up to 10)
+- **Task links** - copy a link to a task; it opens only for people who can already see that task
+- **Fast entry** - `!high ^fri #bug` shortcuts, `Ctrl/Cmd+K` command palette, `?` for all keyboard shortcuts
+- **Safe edits** - Undo on delete, complete and move; bulk actions; filters, sorting and CSV export
 - **Today's board** — inline editing, one-click checkboxes, search, pagination, sticky-note mini-window
 - **Reminders & notifications** — browser push + email digests, overdue/upcoming/blocker alerts
 - **Teams without friction** — invite by email, assign before they sign up, XP + levels, leaderboard
