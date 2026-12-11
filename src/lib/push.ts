@@ -1,4 +1,5 @@
-import webpush from "web-push";
+// web-push 4 is an ES module with named exports only (no default export).
+import * as webpush from "web-push";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Profile } from "@/lib/types";
