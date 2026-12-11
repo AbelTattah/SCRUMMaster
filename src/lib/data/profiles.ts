@@ -1,12 +1,20 @@
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import type { Member, Profile, ScrumRole } from "@/lib/types";
 
+/**
+ * Look up any account by email. Callers use it to decide whether an email is
+ * taken or whom to invite, so it must see past row level security: a user's
+ * own session can only read their own profile and their organization's, which
+ * made every other account look unregistered. Auth stores emails lowercased,
+ * and an exact match keeps %, _ and * from acting as wildcards.
+ */
 export async function findProfileByEmail(email: string): Promise<Profile | null> {
-  const { data } = await (await createServerSupabaseClient())
+  const client = hasAdminKey() ? createAdminClient() : await createServerSupabaseClient();
+  const { data } = await client
     .from("profiles")
     .select("*")
-    .ilike("email", email.trim().toLowerCase())
+    .eq("email", email.trim().toLowerCase())
     .maybeSingle<Profile>();
 
   return data ?? null;
