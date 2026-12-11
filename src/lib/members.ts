@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { sendMail } from "@/lib/mail";
+import { inviteEmail } from "@/lib/emails";
 import { siteUrl } from "@/lib/env";
 import { memberSlotError } from "@/lib/data/billing";
 import { findProfileByEmail, updateProfile } from "@/lib/data/profiles";
@@ -143,31 +144,15 @@ async function sendInviteEmail(options: {
     return false;
   }
 
-  const firstName = options.name.split(" ")[0] || "there";
-  const subject = `You've been added to ${options.organizationName} on Scrum Master`;
-  const headline = options.existingAccount
-    ? `${options.ownerName} added you to the ${options.organizationName} organization.`
-    : `${options.ownerName} created your Scrum Master account in the ${options.organizationName} organization.`;
-
-  const text =
-    `Hello ${firstName},\n\n` +
-    `${headline}\n\n` +
-    `Open this link to set your password and join the team:\n${resetLink}\n\n` +
-    "If you did not expect this, you can ignore this email.\n\nScrum Master";
-
-  const html =
-    '<div style="font-family:Arial,Helvetica,sans-serif;color:#1A1A1A;max-width:560px;margin:0 auto;padding:24px;">' +
-    '<h1 style="font-size:20px;font-weight:600;margin:0 0 12px;">Scrum Master</h1>' +
-    `<p style="font-size:14px;line-height:1.6;">Hello ${escapeHtml(firstName)},</p>` +
-    `<p style="font-size:14px;line-height:1.6;">${escapeHtml(headline)}</p>` +
-    `<p style="font-size:14px;line-height:1.6;"><a href="${resetLink}">Set your password and join</a></p>` +
-    '<p style="font-size:12px;color:#727272;">If you did not expect this, you can ignore this email.</p></div>';
-
   const result = await sendMail({
     to: options.to,
-    subject,
-    text,
-    html,
+    ...inviteEmail({
+      name: options.name.split(" ")[0] || "there",
+      organizationName: options.organizationName,
+      ownerName: options.ownerName,
+      existingAccount: options.existingAccount,
+      link: resetLink,
+    }),
     userId: options.userId,
   });
 
@@ -189,13 +174,4 @@ async function buildRecoveryLink(email: string): Promise<string | null> {
   }
 
   return `${siteUrl()}/auth/confirm?token_hash=${encodeURIComponent(tokenHash)}&type=recovery&next=%2Freset-password`;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 }

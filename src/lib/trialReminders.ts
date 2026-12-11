@@ -1,6 +1,7 @@
 import { billingEnabled } from "@/lib/billing";
 import { siteUrl } from "@/lib/env";
 import { sendMail } from "@/lib/mail";
+import { trialEndingEmail } from "@/lib/emails";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const TWO_DAYS = 2 * 86_400_000;
@@ -52,19 +53,9 @@ export async function sendTrialReminders(now: Date = new Date()): Promise<number
       }
     }
 
-    const link = `${siteUrl()}/billing`;
-    const text =
-      "Your free trial of Scrum Master's team features ends in two days or less.\n\n" +
-      `To keep them, choose a plan: ${link}\n\n` +
-      "If you do nothing, you move to the Free plan. Nothing is deleted.";
     const result = await sendMail({
       to: profile.email,
-      subject: "Your Scrum Master trial is ending",
-      text,
-      html:
-        "<p>Your free trial of Scrum Master&#039;s team features ends in two days or less.</p>" +
-        `<p><a href="${link}">Choose a plan</a> to keep them.</p>` +
-        "<p>If you do nothing, you move to the Free plan. Nothing is deleted.</p>",
+      ...trialEndingEmail({ link: `${siteUrl()}/billing` }),
       userId: user_id,
     });
 

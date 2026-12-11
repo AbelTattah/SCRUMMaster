@@ -1,4 +1,5 @@
 import type { NotificationItem, NotificationKind, Profile, Todo } from "@/lib/types";
+import { renderEmail, type EmailSummaryRow, type EmailTone } from "@/lib/emailLayout";
 import { siteUrl } from "@/lib/env";
 import { dateKey, formatMinutes, formatTime, normalizeTime, nowMinutes } from "@/lib/time";
 
@@ -232,6 +233,13 @@ export function todoNudge(now: Date = new Date()): Omit<NotificationItem, "read"
   };
 }
 
+const DIGEST_TONES: Record<string, EmailTone> = {
+  overdue: "danger",
+  blocker: "warning",
+  reminder: "accent",
+  upcoming: "neutral",
+};
+
 /**
  * The daily digest email.
  *
@@ -269,11 +277,7 @@ export function notificationDigest(
   const url = siteUrl();
 
   let text = `Hello ${name},\n\n${intro}\n\n`;
-  let html =
-    '<div style="font-family:Arial,Helvetica,sans-serif;color:#1A1A1A;max-width:560px;margin:0 auto;padding:24px;">' +
-    '<h1 style="font-size:20px;font-weight:600;margin:0 0 4px;">Scrum Master</h1>' +
-    `<p style="font-size:14px;color:#727272;margin:0 0 8px;">Hello ${escapeHtml(name)},</p>` +
-    `<p style="font-size:14px;color:#727272;margin:0 0 20px;">${escapeHtml(intro)}</p>`;
+  const summary: EmailSummaryRow[] = [];
 
   for (const kind of ["overdue", "blocker", "reminder", "upcoming"] as NotificationKind[]) {
     const count = counts[kind];
@@ -287,31 +291,25 @@ export function notificationDigest(
     const unit = count === 1 ? "task" : "tasks";
 
     text += `${label.toUpperCase()} — ${hint}\n  ${count} ${unit}\n\n`;
-
-    html +=
-      `<h2 style="font-size:15px;font-weight:600;color:#21005D;margin:22px 0 2px;">${escapeHtml(label)}</h2>` +
-      `<p style="font-size:12px;color:#727272;margin:0 0 8px;">${escapeHtml(hint)}</p>` +
-      `<p style="font-size:14px;margin:0 0 8px;">${count} ${unit}</p>`;
+    summary.push({ count, label, hint, tone: DIGEST_TONES[kind] });
   }
 
   text += `Open Scrum Master to see them:\n${url}\n\n`;
   text += "Change these emails in Scrum Master → Settings.\n";
 
-  html +=
-    `<p style="margin:22px 0 4px;"><a href="${escapeHtml(url)}" style="background:#21005D;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;">Open Scrum Master</a></p>` +
-    '<p style="font-size:12px;color:#727272;margin:26px 0 0;">' +
-    "Change these emails in Scrum Master → Settings.</p></div>";
+  const html = renderEmail({
+    preheader:
+      summary.map((row) => `${row.label}: ${row.count}`).join(" · ") || "Your day at a glance.",
+    heading: actionable === 0 ? "Your day at a glance" : "What needs your attention",
+    greeting: `Hello ${name},`,
+    paragraphs: [intro],
+    summary,
+    action: { label: "Open Scrum Master", url },
+    note: "Task names are end-to-end encrypted, so they only appear inside the app.",
+    showSettingsLink: true,
+  });
 
   return { subject, text, html };
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 }
 
 /** Email for the digest's share of the planning nudge (idle day). */
@@ -327,13 +325,14 @@ export function todoNudgeEmail(profile: Pick<Profile, "name">): {
     `Hello ${name},\n\n` +
     `You haven't added any todos yet today. Add your first task and start crossing things off:\n${url}\n\n` +
     "Change these emails in Scrum Master → Settings.\n";
-  const html =
-    '<div style="font-family:Arial,Helvetica,sans-serif;color:#1A1A1A;max-width:560px;margin:0 auto;padding:24px;">' +
-    '<h1 style="font-size:20px;font-weight:600;margin:0 0 4px;">Scrum Master</h1>' +
-    `<p style="font-size:14px;color:#727272;margin:0 0 8px;">Hello ${escapeHtml(name)},</p>` +
-    `<p style="font-size:14px;color:#727272;margin:0 0 20px;">You haven't added any todos yet today. Add your first task and start crossing things off:</p>` +
-    `<p style="margin:0 0 24px;"><a href="${escapeHtml(url)}" style="background:#21005D;color:#FFFFFF;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:600;">Add a todo</a></p>` +
-    '<p style="font-size:12px;color:#727272;margin:0;">Change these emails in Scrum Master → Settings.</p></div>';
+  const html = renderEmail({
+    preheader: "Add your first task and start crossing things off.",
+    heading: "Plan your day",
+    greeting: `Hello ${name},`,
+    paragraphs: ["You haven't added any todos yet today. Add your first task and start crossing things off."],
+    action: { label: "Add a todo", url },
+    showSettingsLink: true,
+  });
 
   return { subject, text, html };
 }
