@@ -1,6 +1,7 @@
 import { cache } from "react";
 
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { isActive } from "@/lib/taskModel";
 import type {
   Assignee,
   Counts,
@@ -50,14 +51,15 @@ export async function listTodos(
 export const countTodos = cache(async (userId: string): Promise<Counts> => {
   const { data } = await (await createServerSupabaseClient())
     .from("todos")
-    .select("completed,start_time,end_time")
+    // "*" so counting keeps working before the newest migration is applied.
+    .select("*")
     .or(visibleTo(userId));
 
   return (data ?? []).reduce<Counts>(
     (counts, todo) => {
       if (todo.completed) {
         counts.completed += 1;
-      } else if (todo.start_time || todo.end_time) {
+      } else if (isActive(todo as Todo)) {
         // "In progress" = scheduled work that is not finished; unscheduled
         // captures are backlog drafts and are not counted here.
         counts.in_progress += 1;
@@ -144,7 +146,12 @@ export async function countTodosCreatedSince(userId: string, since: Date): Promi
 
 
 export async function deleteTodo(id: string): Promise<void> {
-  (await createServerSupabaseClient()).from("todos").delete().eq("id", id);
+  // The query builder is lazy: without the await nothing is ever deleted.
+  const { error } = await (await createServerSupabaseClient()).from("todos").delete().eq("id", id);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 /** Record (or clear, with null) what is blocking a task. */
@@ -219,6 +226,19 @@ export interface TodoState {
   completed: boolean;
   sprint_id: string | null;
   story_points: number | null;
+  /* Newer columns: only sent when they carry a change. */
+  due_date?: string | null;
+  priority?: number | null;
+  status?: "todo" | "in_progress" | null;
+  details?: string | null;
+}
+
+function extraColumns(state: TodoState) {
+  const { due_date, priority, status, details } = state;
+
+  return Object.fromEntries(
+    Object.entries({ due_date, priority, status, details }).filter(([, value]) => value !== undefined),
+  );
 }
 
 /**
@@ -243,6 +263,7 @@ export async function insertTodoWithId(
       completed: state.completed,
       sprint_id: state.sprint_id,
       story_points: state.story_points,
+      ...extraColumns(state),
     });
   return { error: error?.message ?? null };
 }
@@ -263,6 +284,7 @@ export async function updateTodoState(
       completed: state.completed,
       sprint_id: state.sprint_id,
       story_points: state.story_points,
+      ...extraColumns(state),
     })
     .eq("id", id);
 

@@ -11,6 +11,7 @@
  */
 import { loadTeamTodosSync, loadTodosSync, pushTodos, type PushOp } from "@/app/actions/sync";
 import { loadSprintsSync, createSprintAction, updateSprintStatusAction, assignTodoToSprintAction } from "@/app/actions/sprints";
+import { flushUploads } from "@/lib/attachments";
 import { decryptField, encryptField, isEncrypted, UNREADABLE } from "@/lib/crypto";
 import {
   allTodos,
@@ -25,7 +26,8 @@ import {
   setMeta,
   type LocalTodo,
 } from "@/lib/localdb";
-import { contentKey, grantPendingMembers, keys } from "@/lib/keys";
+import { contentKey, contentKeyWhenReady, grantPendingMembers, keys, UNLOCK_EVENT } from "@/lib/keys";
+import { asPriority, isDateKey, parseDetails, serializeDetails } from "@/lib/taskModel";
 import type { TeamTodo, Sprint } from "@/lib/types";
 
 export interface InlineResult {
@@ -162,6 +164,10 @@ export async function decryptRows(rows: LocalTodo[]): Promise<TeamTodo[]> {  con
       sprint_id: row.sprint_id ?? null,
       story_points: row.story_points ?? null,
       blocker: row.blocker ? await decryptText(row.blocker) : null,
+      due_date: row.due_date ?? null,
+      priority: row.priority ?? null,
+      status: row.status ?? null,
+      details: row.details ? await decryptText(row.details) : null,
       legacy_id: row.legacy_id,
       created_at: row.created_at,
       owner_name: row.owner_name,
@@ -206,6 +212,10 @@ async function applyUpsert(
     completed?: boolean;
     sprint_id?: string | null;
     story_points?: number | null;
+    due_date?: string | null;
+    priority?: number | null;
+    status?: "todo" | "in_progress" | null;
+    details?: string | null;
   },
   display?: { assignee_name?: string | null; assignee_avatar?: string | null },
 ): Promise<LocalTodo> {
@@ -223,6 +233,10 @@ async function applyUpsert(
     assignee_id: state.assignee_id !== undefined ? state.assignee_id : (existing?.assignee_id ?? null),
     sprint_id: state.sprint_id !== undefined ? state.sprint_id : (existing?.sprint_id ?? null),
     story_points: state.story_points !== undefined ? state.story_points : (existing?.story_points ?? null),
+    due_date: state.due_date !== undefined ? state.due_date : (existing?.due_date ?? null),
+    priority: state.priority !== undefined ? state.priority : (existing?.priority ?? null),
+    status: state.status !== undefined ? state.status : (existing?.status ?? null),
+    details: state.details !== undefined ? state.details : (existing?.details ?? null),
     legacy_id: existing?.legacy_id ?? null,
     created_at: existing?.created_at ?? nowIso(),
     owner_name: existing?.owner_name ?? me.name,
@@ -265,6 +279,10 @@ function pushOpFor(row: LocalTodo): PushOp {
     completed: row.completed,
     sprint_id: row.sprint_id,
     story_points: row.story_points,
+    due_date: row.due_date ?? null,
+    priority: row.priority ?? null,
+    status: row.status ?? null,
+    details: row.details ?? null,
   };
 }
 
@@ -274,6 +292,12 @@ export async function createTodoLocal(draft: {
   start_time?: string | null;
   end_time?: string | null;
   assignee_id?: string | null;
+  due_date?: string | null;
+  priority?: number | null;
+  status?: "todo" | "in_progress" | null;
+  sprint_id?: string | null;
+  /** Plaintext JSON; encrypted here. */
+  details?: string | null;
 }): Promise<InlineResult> {
   const title = draft.title.trim();
 
@@ -281,12 +305,12 @@ export async function createTodoLocal(draft: {
     return { error: "Please enter a todo title." };
   }
 
-  const key = contentKey();
-
   const isGuest = guestViewer();
+  const key = isGuest ? null : await contentKeyWhenReady();
 
   if (!key && !isGuest) {
-    return { error: "The app is locked - unlock it to add tasks." };
+    window.dispatchEvent(new CustomEvent(UNLOCK_EVENT));
+    return { error: "Unlock your tasks, then press Enter again." };
   }
 
   const id = crypto.randomUUID();
@@ -296,12 +320,16 @@ export async function createTodoLocal(draft: {
     id,
     {
       title: storedTitle,
+      due_date: draft.due_date ?? null,
+      priority: draft.priority ?? null,
+      status: draft.status ?? null,
+      details: draft.details ? (isGuest ? draft.details : await encryptField(key!, draft.details)) : null,
       start_time: draft.start_time ?? null,
       end_time: draft.end_time ?? null,
       assignee_id: draft.assignee_id ?? null,
       blocker: null,
       completed: false,
-      sprint_id: null,
+      sprint_id: draft.sprint_id ?? null,
     },
     { assignee_name: null, assignee_avatar: null },
   );
@@ -372,6 +400,11 @@ export async function importTodosLocal(rows: Array<Record<string, unknown>>): Pr
     const createdAt = typeof raw.created_at === "string" ? raw.created_at : undefined;
 
     const id = existingId || crypto.randomUUID();
+    // Exports carry no file bytes, so imported tasks start without attachments.
+    const details = serializeDetails({
+      ...parseDetails(typeof raw.details === "string" ? raw.details : null),
+      attachments: [],
+    });
 
     await applyUpsert(
       id,
@@ -384,6 +417,10 @@ export async function importTodosLocal(rows: Array<Record<string, unknown>>): Pr
         completed,
         sprint_id: sprintId,
         story_points: storyPoints,
+        due_date: isDateKey(raw.due_date) ? raw.due_date : null,
+        priority: asPriority(raw.priority),
+        status: raw.status === "todo" || raw.status === "in_progress" ? raw.status : null,
+        details: details && !isGuest ? await encryptField(key!, details) : details,
       },
       {
         assignee_name: typeof raw.assignee_name === "string" ? raw.assignee_name : null,
@@ -528,6 +565,86 @@ export async function toggleTodoLocal(id: string, completed: boolean): Promise<I
   return { error: null };
 }
 
+/**
+ * Edit any subset of a task's fields. Text fields arrive as plaintext and are
+ * encrypted here; omitted fields are left alone.
+ */
+export async function patchTodoLocal(
+  id: string,
+  patch: {
+    title?: string;
+    blocker?: string | null;
+    details?: string | null;
+    completed?: boolean;
+    start_time?: string | null;
+    end_time?: string | null;
+    assignee_id?: string | null;
+    sprint_id?: string | null;
+    story_points?: number | null;
+    due_date?: string | null;
+    priority?: number | null;
+    status?: "todo" | "in_progress" | null;
+  },
+  display?: { assignee_name?: string | null; assignee_avatar?: string | null },
+): Promise<InlineResult> {
+  const existing = await getTodo(id);
+
+  if (!existing || existing.tombstone) {
+    return { error: "That todo no longer exists." };
+  }
+
+  if (patch.title !== undefined && (!patch.title.trim() || patch.title.trim().length > 200)) {
+    return { error: "Please enter a todo title." };
+  }
+
+  const key = contentKey();
+  const isGuest = guestViewer();
+  const next = { ...patch };
+
+  for (const field of ["title", "blocker", "details"] as const) {
+    const value = patch[field]?.trim();
+
+    if (value === undefined) {
+      if (patch[field] === null && field !== "title") next[field] = null;
+      continue;
+    }
+
+    if (value && !key && !isGuest) {
+      return { error: "The app is locked." };
+    }
+
+    const stored = value ? (isGuest ? value : await encryptField(key!, value)) : null;
+
+    if (field === "title") next.title = stored!;
+    else next[field] = stored;
+  }
+
+  // Finishing a task clears whatever was in its way.
+  if (patch.completed) next.blocker = null;
+
+  await applyUpsert(id, next, display);
+  void flush();
+
+  return { error: null, id };
+}
+
+/** How long a delete can be undone before it is sent to the server. */
+export const UNDO_MS = 6000;
+
+/** Bring back a task deleted within the undo window. */
+export async function undoDeleteLocal(id: string): Promise<void> {
+  const existing = await getTodo(id);
+
+  if (!existing) {
+    return;
+  }
+
+  await localdb.todos.update(id, { tombstone: 0, dirty: 1, local_updated: Date.now() });
+  await enqueueOp({ kind: "upsert", todo_id: id, created_at: Date.now() });
+  notify();
+  void flush();
+}
+
 /** Delete a task locally; the tombstone goes away when the server confirms. */
 export async function deleteTodoLocal(id: string): Promise<InlineResult> {
   const existing = await getTodo(id);
@@ -539,7 +656,7 @@ export async function deleteTodoLocal(id: string): Promise<InlineResult> {
   await localdb.todos.update(id, { tombstone: 1, dirty: 1, local_updated: Date.now() });
   await enqueueOp({ kind: "delete", todo_id: id, created_at: Date.now() });
   notify();
-  void flush();
+  window.setTimeout(() => void flush(), UNDO_MS + 100);
 
   return { error: null };
 }
@@ -562,6 +679,11 @@ function toLocal(
     assignee_id: incoming.assignee_id,
     sprint_id: incoming.sprint_id ?? null,
     story_points: incoming.story_points ?? null,
+    // `undefined` = the server has no such column yet: keep what we have.
+    due_date: incoming.due_date !== undefined ? incoming.due_date : (previous?.due_date ?? null),
+    priority: incoming.priority !== undefined ? incoming.priority : (previous?.priority ?? null),
+    status: incoming.status !== undefined ? incoming.status : (previous?.status ?? null),
+    details: incoming.details !== undefined ? incoming.details : (previous?.details ?? null),
     legacy_id: incoming.legacy_id ?? null,
     created_at: incoming.created_at,
     owner_name: incoming.owner_name,
@@ -805,7 +927,9 @@ export async function migrateLegacyRows(): Promise<number> {
     const titleIsEncrypted = isEncrypted(row.title);
     const blockerIsClear = !row.blocker || isEncrypted(row.blocker);
 
-    if (titleIsEncrypted && blockerIsClear) {
+    const detailsIsClear = !row.details || isEncrypted(row.details);
+
+    if (titleIsEncrypted && blockerIsClear && detailsIsClear) {
       continue;
     }
 
@@ -817,6 +941,10 @@ export async function migrateLegacyRows(): Promise<number> {
 
     if (row.blocker && !isEncrypted(row.blocker)) {
       next.blocker = await encryptField(key, row.blocker);
+    }
+
+    if (row.details && !isEncrypted(row.details)) {
+      next.details = await encryptField(key, row.details);
     }
 
     next.dirty = 1;
@@ -835,7 +963,7 @@ export async function migrateLegacyRows(): Promise<number> {
 
 /* --------------------------------------------------------------- flushing */
 
-async function flushOnce(): Promise<boolean> {
+async function flushOnce(sendFreshDeletes: boolean): Promise<boolean> {
   const ops = await pendingOps();
 
   if (ops.length === 0) {
@@ -847,6 +975,9 @@ async function flushOnce(): Promise<boolean> {
 
   for (const op of ops) {
     if (op.kind === "delete") {
+      // Still undoable — hold it back.
+      if (!sendFreshDeletes && Date.now() - op.created_at < UNDO_MS) continue;
+
       payload.push({ kind: "delete", id: op.todo_id });
       byTodo.set(op.todo_id, { opId: op.id!, createdAt: op.created_at, kind: "delete" });
       continue;
@@ -921,6 +1052,7 @@ async function flushOnce(): Promise<boolean> {
 
     if (meta.kind === "delete") {
       await localdb.todos.delete(result.id);
+      await localdb.files.where("todo_id").equals(result.id).delete();
     } else {
       const row = await getTodo(result.id);
 
@@ -939,7 +1071,7 @@ async function flushOnce(): Promise<boolean> {
 }
 
 /** Drain the outbox (keeps going while progress is made). */
-export async function flush(): Promise<void> {
+export async function flush({ sendFreshDeletes = false } = {}): Promise<void> {
   // Guest mode is local-only: never call server actions that would redirect.
   if (guestViewer()) {
     return;
@@ -953,12 +1085,15 @@ export async function flush(): Promise<void> {
 
   try {
     for (let round = 0; round < 10; round += 1) {
-      const progressed = await flushOnce();
+      const progressed = await flushOnce(sendFreshDeletes);
 
       if (!progressed) {
         break;
       }
     }
+
+    // After the tasks: storage only accepts files for tasks it knows.
+    await flushUploads();
   } catch {
     // Offline (or a rejected server action): the queued writes stay on this
     // device and go out on the next connected sync. Never reject into callers.
@@ -1030,7 +1165,7 @@ export async function drainBeforeSignOut(): Promise<void> {
     }
 
     const before = ops.length;
-    await flush();
+    await flush({ sendFreshDeletes: true });
 
     if ((await pendingOps()).length === before) {
       break; // offline — nothing more to give

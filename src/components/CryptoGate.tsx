@@ -5,18 +5,22 @@
  *
  * The app renders immediately after sign-in. Key restoration, the org-key
  * handshake and the first sync all happen in the background from this device's
- * stored key package. If the keys cannot be restored (offline first launch,
- * pending org grant, ...) we show a small dismissible notice instead of a
- * second sign-in screen — the shell and all local/offline features stay usable.
+ * stored key package. If the keys cannot be restored (a new device after Google
+ * sign-in, say) an unlock dialog asks for the password. It can be closed, and a
+ * notice with an Unlock button stays until the keys are open.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { UnlockDialog } from "@/components/UnlockDialog";
 import { getAccountKeys, rememberCurrentAccount, type AccountIdentity } from "@/lib/accounts";
 import {
   activateAccountKeys,
   fetchMaterial,
+  isUnlocked,
+  markUnlockSettled,
   provisionAndUnlock,
   restoreFromDevice,
+  UNLOCK_EVENT,
   unlockWithPassword,
 } from "@/lib/keys";
 import { initSync, pullSprints, startSync, syncNow } from "@/lib/sync";
@@ -28,7 +32,8 @@ interface GateUser extends AccountIdentity {
 
 export function CryptoGate({ user, children }: { user: GateUser; children: ReactNode }) {
   const [notice, setNotice] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const [asking, setAsking] = useState(false);
   const startedRef = useRef(false);
   const ctx = { isOwner: user.isOwner, inOrg: user.inOrg };
   const identity: AccountIdentity = {
@@ -43,6 +48,30 @@ export function CryptoGate({ user, children }: { user: GateUser; children: React
   /** Save this account only once keys are actually unlocked on this device. */
   function remember() {
     void rememberCurrentAccount(identity);
+  }
+
+  // Adding a task while locked brings the dialog back.
+  useEffect(() => {
+    function onUnlockRequest() {
+      if (!isUnlocked()) setAsking(true);
+    }
+
+    window.addEventListener(UNLOCK_EVENT, onUnlockRequest);
+
+    return () => window.removeEventListener(UNLOCK_EVENT, onUnlockRequest);
+  }, []);
+
+  async function onUnlocked(waiting: boolean) {
+    setAsking(false);
+    setLocked(false);
+    setNotice(waiting ? "Waiting for the organization key." : null);
+
+    if (!waiting) {
+      // Saved before anything else so an older key snapshot cannot replace
+      // these keys on the next load.
+      await rememberCurrentAccount(identity);
+      void syncNow();
+    }
   }
 
   useEffect(() => {
@@ -64,7 +93,7 @@ export function CryptoGate({ user, children }: { user: GateUser; children: React
     startSync();
     void pullSprints();
 
-    void (async () => {
+    const restore = async () => {
       try {
         // This device may already hold this account's keys from a previous
         // sign-in with a different method (e.g. email/password → Google via
@@ -121,24 +150,31 @@ export function CryptoGate({ user, children }: { user: GateUser; children: React
         }
       }
 
-      setNotice(
-        "Your encrypted tasks could not be unlocked on this device. Sign out and sign in again to restore access.",
-      );
-    })();
+      setNotice("Your encrypted tasks are locked on this device.");
+      setLocked(true);
+      setAsking(true);
+    };
+
+    void restore().finally(markUnlockSettled);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.id, user.name, user.isOwner, user.inOrg]);
 
   return (
     <>
-      {notice && !dismissed ? (
+      {notice ? (
         <div className="gate-notice" role="status">
           <span>{notice}</span>
-          <button type="button" aria-label="Dismiss" onClick={() => setDismissed(true)}>
-            ×
-          </button>
+          {locked ? (
+            <button type="button" className="gate-unlock" onClick={() => setAsking(true)}>
+              Unlock
+            </button>
+          ) : null}
         </div>
       ) : null}
       {children}
+      {asking ? (
+        <UnlockDialog ctx={ctx} onClose={() => setAsking(false)} onUnlocked={onUnlocked} />
+      ) : null}
     </>
   );
 }

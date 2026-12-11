@@ -2,18 +2,17 @@
  * Scrum Master service worker.
  *
  *  - offline shell: static assets are cached, navigations fall back to the
- *    cached page and finally to /offline.html
+ *    cached page, then to the cached app at "/"
  *  - notifications: the "push" event raises an OS notification (unless a
  *    focused tab is already polling the feed itself), and a click focuses or
  *    opens the app at the right screen
  *
  * API responses are never cached — tasks and sessions stay network-only.
  */
-// Bumped when the shell assets change — the install step re-caches them
-// (offline.html carries the "boot into the cached app" redirect).
-const CACHE = "scrum-master-v6";
+// Bumped when the shell assets change — the install step re-caches them and
+// the activate step drops older caches.
+const CACHE = "scrum-master-v7";
 const SHELL = [
-  "/offline.html",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
@@ -73,7 +72,6 @@ self.addEventListener("fetch", (event) => {
     url.pathname === "/logo-wordmark-white.png" ||
     url.pathname === "/favicon.png" ||
     url.pathname === "/manifest.webmanifest" ||
-    url.pathname === "/offline.html" ||
     url.pathname === "/notification.mp3";
 
   // Hashed build output and stable static assets: cache-first when cached,
@@ -118,8 +116,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Navigations: network first so content is always fresh, cache when the
-  // network is gone, and the offline page as the last resort.
+  // Navigations: network first so content is always fresh, then whatever of
+  // the app is cached. There is deliberately no "you are offline" page.
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
@@ -137,12 +135,7 @@ self.addEventListener("fetch", (event) => {
         .catch(async () => {
           const cached = await caches.match(request);
 
-          if (cached) {
-            return cached;
-          }
-
-          const offline = await caches.match("/offline.html");
-          return offline || Response.error();
+          return cached || (await caches.match("/")) || Response.error();
         }),
     );
   }
