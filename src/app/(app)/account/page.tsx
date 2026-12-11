@@ -13,6 +13,7 @@ import {
 } from "@/app/actions/profile";
 import { EncryptionSettings } from "@/components/account/EncryptionSettings";
 import { ChangePasswordForm, SetPasswordForm } from "@/components/account/PasswordForms";
+import { AddMemberButton } from "@/components/AddMemberButton";
 import { AvatarForm } from "@/components/AvatarForm";
 import { ExportDataButton } from "@/components/ExportDataButton";
 import { ImportDataButton } from "@/components/ImportDataButton";
@@ -216,9 +217,7 @@ export default async function AccountPage({
                           />
                         </Label>
 
-                        <Button type="submit" size="sm">
-                          Add member
-                        </Button>
+                        <AddMemberButton />
                       </form>
                     </div>
                   ) : (
