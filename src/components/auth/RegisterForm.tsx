@@ -1,26 +1,24 @@
 "use client";
 
 /**
- * Registration step 1. The encryption keys are generated here, from the
- * password the user just typed: the wrapped results are stored with the
- * account (user_metadata) and the package is kept on this device, so step 2
- * can wrap backup codes and the app opens already unlocked.
+ * Registration step 1: name, email and password. The end-to-end encryption
+ * keys are created on the device the first time the app opens — nothing to
+ * set up or save here.
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import { registerStepOne } from "@/app/actions/auth";
+import { GoogleLink } from "@/components/auth/GoogleLink";
 import { AuthLoading } from "@/components/AuthLoading";
-import { createAccountMaterial, newBackupCodes } from "@/lib/crypto";
-import { persistNewAccount, stashRecoveryCodes } from "@/lib/keys";
 
 export function RegisterForm({ notice, initialError }: { notice: string; initialError: string }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
 
@@ -51,25 +49,15 @@ export function RegisterForm({ notice, initialError }: { notice: string; initial
       return;
     }
 
-    if (password !== confirm) {
-      setError("The two passwords do not match.");
-      return;
-    }
-
     setBusy(true);
     setError("");
 
     try {
-      const material = await createAccountMaterial(password);
-
       const data = new FormData();
       data.set("name", name.trim());
       data.set("email", email);
       data.set("password", password);
-      data.set("password_confirm", confirm);
-      data.set("crypto_salt", material.salt);
-      data.set("crypto_wrapped", material.wrapped);
-      data.set("crypto_pub", material.pub);
+      data.set("password_confirm", password);
 
       const result = await registerStepOne(data);
 
@@ -79,9 +67,6 @@ export function RegisterForm({ notice, initialError }: { notice: string; initial
         return;
       }
 
-      await persistNewAccount(material);
-      await stashRecoveryCodes(newBackupCodes(10));
-
       router.push("/register/type");
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
@@ -90,21 +75,20 @@ export function RegisterForm({ notice, initialError }: { notice: string; initial
   }
 
   return (
-    <div className="auth-card">
-      <h1 className="auth-title">Create your account</h1>
-      <p className="auth-sub">Step 1 of 2 — your details.</p>
+    <>
+      <h1 className="onb-title">Create your account</h1>
 
       {notice ? (
-        <p className="auth-note" role="status">
+        <p className="onb-info" role="status">
           {notice}
         </p>
       ) : null}
 
-      {error ? (
-        <p className="auth-error" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <GoogleLink />
+
+      <div className="auth-divider">
+        <span>or</span>
+      </div>
 
       <form className="auth-form" onSubmit={submit}>
         <label className="field">
@@ -116,7 +100,6 @@ export function RegisterForm({ notice, initialError }: { notice: string; initial
             autoComplete="name"
             required
             maxLength={60}
-            autoFocus
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
@@ -135,11 +118,11 @@ export function RegisterForm({ notice, initialError }: { notice: string; initial
           />
         </label>
 
-        <label className="field">
-          <span>Password</span>
+        <label className="field auth-password-field">
+          <span>Password (8 characters or more)</span>
           <input
             className="input"
-            type="password"
+            type={showPassword ? "text" : "password"}
             name="password"
             autoComplete="new-password"
             required
@@ -147,38 +130,33 @@ export function RegisterForm({ notice, initialError }: { notice: string; initial
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
-          <span className="field-hint">At least 8 characters.</span>
+          <button
+            type="button"
+            className="onb-show"
+            aria-pressed={showPassword}
+            onClick={() => setShowPassword((value) => !value)}
+          >
+            {showPassword ? "Hide" : "Show"}
+          </button>
         </label>
 
-        <label className="field">
-          <span>Confirm password</span>
-          <input
-            className="input"
-            type="password"
-            name="password_confirm"
-            autoComplete="new-password"
-            required
-            minLength={8}
-            value={confirm}
-            onChange={(event) => setConfirm(event.target.value)}
-          />
-        </label>
+        {error ? (
+          <p className="auth-error" role="alert">
+            {error}
+          </p>
+        ) : null}
 
         <AuthLoading active={busy} />
 
-        <button
-          className="inline-flex w-full items-center justify-center rounded-full bg-[#21005D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2E0480] disabled:opacity-50"
-          style={{ height: "38px", marginTop: "4px" }}
-          type="submit"
-          disabled={busy}
-        >
-          {busy ? "Creating…" : "Continue"}
-        </button>
+        <div className="onb-actions onb-actions--split">
+          <p>
+            Have an account? <Link href="/login">Sign in</Link>
+          </p>
+          <button className="onb-button" type="submit" disabled={busy}>
+            {busy ? "Creating…" : "Continue"}
+          </button>
+        </div>
       </form>
-
-      <p className="auth-switch">
-        Already have an account? <Link href="/login">Sign in</Link>
-      </p>
-    </div>
+    </>
   );
 }

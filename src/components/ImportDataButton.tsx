@@ -122,7 +122,7 @@ export function ImportDataButton() {
 
       <button
         type="button"
-        className="btn-small import-trigger"
+        className="btn-ghost btn-small import-trigger"
         onClick={() => inputRef.current?.click()}
         disabled={busy}
       >

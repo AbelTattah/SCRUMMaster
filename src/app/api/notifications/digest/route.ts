@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { runDigest } from "@/lib/notify";
+import { sendTrialReminders } from "@/lib/trialReminders";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +27,20 @@ async function handle(request: Request) {
   const user = url.searchParams.get("user") ?? undefined;
 
   const result = await runDigest({ user, dryRun });
+  let trialReminders = 0;
 
-  return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+  if (!dryRun && !user) {
+    try {
+      trialReminders = await sendTrialReminders();
+    } catch (error) {
+      console.error("[billing] trial reminders failed", error);
+    }
+  }
+
+  return NextResponse.json(
+    { ...result, trialReminders },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function GET(request: Request) {

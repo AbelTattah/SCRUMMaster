@@ -119,7 +119,7 @@ export default function CookiesPage() {
           <img src="/logo-wordmark.png" alt="Scrum Master" className="h-6 w-auto dark:hidden" />
           <img src="/logo-wordmark-white.png" alt="Scrum Master" className="h-6 w-auto hidden dark:block" />
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            &copy; Scrum Master. Built for teams that ship.
+            &copy; {new Date().getFullYear()} Tattah Technologies. Built for teams that ship.
           </p>
           <div className="flex items-center gap-4 text-xs text-neutral-500 dark:text-neutral-400">
             <Link href="/privacy" className="transition-colors hover:text-neutral-900 dark:hover:text-white">Privacy</Link>

@@ -18,8 +18,10 @@ export default async function ForgotPasswordPage({
   const error = firstParam(params.error).trim();
 
   return (
-    <div className="auth-card">
-      <div className="auth-brand">Scrum Master</div>
+    <div className="auth-card auth-card--modern">
+      <div className="auth-mark">
+        <img src="/favicon.png" alt="Scrum Master" />
+      </div>
       <h1 className="auth-title">Reset your password</h1>
       <p className="auth-sub">We will email you a link to choose a new password.</p>
 
@@ -48,7 +50,7 @@ export default async function ForgotPasswordPage({
           />
         </label>
 
-        <button className="btn-primary" type="submit">
+        <button className="auth-submit" type="submit">
           Send reset link
         </button>
       </form>

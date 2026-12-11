@@ -4,8 +4,9 @@
 
 Scrum Master is a fast, offline-first task manager for you and your team. Track
 today's work, assign it to anyone (even before they sign up), get reminded before
-tasks start, and ship a stand-up report — PDF or Word — in one click. Your task
-titles are end-to-end encrypted; we can't read them.
+tasks start, and ship a stand-up report — PDF or Word — in one click. Task
+content is end-to-end encrypted — we can't read it — and new devices open it
+with a passkey, not an extra password.
 
 - **Web app:** https://scrum-master-two.vercel.app
 - **Desktop app:** Windows installer (Electron)
@@ -23,7 +24,7 @@ titles are end-to-end encrypted; we can't read them.
 - **Reminders & notifications** — browser push + email digests, overdue/upcoming/blocker alerts
 - **Teams without friction** — invite by email, assign before they sign up, XP + levels, leaderboard
 - **Stand-up reports** — daily/weekly/monthly, PDF + Word (.docx) export, org-wide for owners
-- **Private by design** — zero-knowledge end-to-end encryption (AES-256-GCM)
+- **Private by design** — end-to-end encryption (AES-256-GCM); new devices open with a passkey (WebAuthn PRF), approval from a signed-in device, or a recovery key
 - **Works offline** - encrypted local mirror, syncs when reconnected
 - **True offline-first desktop** - the app boots from a bundled local server on a fixed port, serves the cached session and the encrypted mirror with no network at all (~15 ms cold start), and syncs when you reconnect
 - **Guest mode** - use the app without an account
@@ -47,12 +48,17 @@ Built against the [Scrum Guide 2020](https://www.scrum.org/resources/scrum-guide
 | **Evidence-Based Management** | Current value, unrealized value, ability to innovate, time to market |
 | **Nexus** | Integration, Architecture & Quality and Governance streams for teams scaling beyond one |
 
+## Pricing and self-hosting
+
+Self-hosting is free, with every feature. The hosted service can charge for team
+features; see [docs/billing.md](./docs/billing.md).
+
 ## Tech stack
 
 - **Frontend:** Next.js 16 (App Router), React 19, Tailwind CSS 4, shadcn/ui
 - **Backend:** Supabase (PostgreSQL, Auth, Storage)
 - **Offline:** Dexie (IndexedDB), service worker
-- **Encryption:** Web Crypto API (PBKDF2, AES-GCM, ECDH)
+- **Encryption:** Web Crypto API (AES-GCM, ECDH, HKDF), WebAuthn PRF passkeys
 - **Desktop:** Electron
 - **Reports:** jsPDF, docx
 

@@ -11,6 +11,9 @@ import { OfflineSessionSync } from "@/components/OfflineSessionSync";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { CommandPalette } from "@/components/CommandPalette";
 import { Toaster } from "@/components/Toaster";
+import { PlanProvider, type PlanState } from "@/components/billing/PlanContext";
+import { billingEnabled, type Entitlement } from "@/lib/billing";
+import { billingOwnerId, getEntitlement } from "@/lib/data/billing";
 import { getCurrentUser, requireOnboardedUser } from "@/lib/auth";
 import type { Counts, NotificationItem } from "@/lib/types";
 import { countTodos } from "@/lib/data/todos";
@@ -64,14 +67,28 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   const unread = notifications.filter((item) => !item.read).length;
 
+  const billing = billingEnabled();
+  const plan =
+    billing && current
+      ? await safeServer<Entitlement | null>(() => getEntitlement(billingOwnerId(user)), null)
+      : null;
+  const planState: PlanState = {
+    billing,
+    status: plan?.status ?? "unknown",
+    plan: plan?.plan ?? null,
+    trialDaysLeft: plan?.trialDaysLeft ?? 0,
+    manages: Boolean(current) && (!user.organization || user.isOwner),
+    guest: isGuest,
+  };
+
   const shell = (
-    <>
+    <PlanProvider value={planState}>
       {current ? <OfflineSessionSync user={current} /> : null}
       <Suspense fallback={null}>
         <IconRail counts={counts} isGuest={isGuest} />
       </Suspense>
       <Suspense fallback={null}>
-        <Sidebar user={user} counts={counts} isGuest={isGuest} />
+        <Sidebar user={user} counts={counts} isGuest={isGuest} billing={billingEnabled()} />
       </Suspense>
 
       <div className="main">
@@ -97,7 +114,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <CommandPalette />
 
       {user.profile.notify_browser ? <BrowserNotifications /> : null}
-    </>
+    </PlanProvider>
   );
 
   if (isGuest) {
@@ -114,6 +131,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         orgName: user.organization?.name ?? null,
         isOwner: user.isOwner,
         inOrg: Boolean(user.organization),
+        orgId: user.organization?.id ?? null,
         hasPassword: user.hasPassword,
       }}
     >

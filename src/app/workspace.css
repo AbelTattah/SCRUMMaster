@@ -603,7 +603,31 @@ kbd {
 .unlock-text { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 .unlock-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; }
 .unlock-link { margin-right: auto; padding: 0; border: 0; background: none; color: var(--purple-ink); font: inherit; font-size: 13px; cursor: pointer; }
+.unlock-links { display: flex; flex-wrap: wrap; gap: 12px; margin-right: auto; }
+.unlock-links .unlock-link { margin-right: 0; }
 .gate-notice .gate-unlock { width: auto; padding: 0 12px; border: 1px solid currentColor; border-radius: 6px; font-size: 12px; font-weight: 600; }
+.unlock-options { display: grid; gap: 8px; }
+.unlock-option { display: grid; gap: 2px; width: 100%; padding: 11px 14px; border: 1px solid var(--field-line); border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.unlock-option strong { font-size: 14px; font-weight: 600; }
+.unlock-option span { color: var(--muted); font-size: 12px; }
+.unlock-option:hover:not(:disabled) { border-color: var(--purple-ink); }
+.unlock-option:disabled { opacity: 0.6; cursor: default; }
+.unlock-option-primary { border-color: var(--purple-ink); }
+.unlock-option-primary strong { color: var(--purple-ink); }
+.approval-code { margin: 4px 0 12px; font-size: 30px; font-weight: 700; letter-spacing: 0.12em; text-align: center; font-variant-numeric: tabular-nums; }
+.approval-wait .unlock-text { margin-bottom: 0; text-align: center; }
+.recovery-reveal { display: grid; gap: 8px; margin-bottom: 12px; }
+.recovery-key { display: block; padding: 12px; border: 1px dashed var(--field-line); border-radius: var(--radius-sm); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 15px; line-height: 1.6; text-align: center; word-spacing: 0.3em; user-select: all; overflow-wrap: anywhere; }
+.recovery-reveal-actions { display: flex; justify-content: center; gap: 8px; }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.check-row input { width: 16px; height: 16px; margin: 0; }
+
+/* ---- account: encryption ------------------------------------------------- */
+.enc-list { display: grid; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+.enc-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--field-line); border-radius: var(--radius-sm); font-size: 13px; }
+.enc-item small { display: block; color: var(--muted); font-size: 12px; }
+.enc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.enc-status { margin: 0 0 12px; color: var(--muted); font-size: 13px; line-height: 1.55; }
 
 /* ---- attachments and sharing ---------------------------------------------- */
 .task-modal-link { padding: 4px 12px; border: 1px solid var(--field-line); border-radius: var(--radius-sm); background: none; color: var(--nav-ink); font: inherit; font-size: 12px; cursor: pointer; }
@@ -618,3 +642,64 @@ kbd {
 .attachment-remove { border: 0; background: none; color: var(--muted); font-size: 18px; cursor: pointer; }
 .attachment-add { display: block; padding: 9px 12px; border: 1px dashed var(--field-line); border-radius: var(--radius-sm); color: var(--muted); font-size: 13px; cursor: pointer; }
 .attachment-add:hover, .attachment-add:focus-within { border-color: var(--purple-ink); color: var(--purple-ink); }
+
+/* ---------- Plans and billing ---------- */
+.plan-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--purple-ink);
+  border-radius: 10px;
+  font-size: 14px;
+}
+.plan-notice p { flex: 1 1 200px; margin: 0; }
+.plan-notice--banner { margin: 12px 16px 0; }
+.plan-notice-link { font-weight: 600; text-decoration: underline; }
+.plan-notice-close {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.plan-card { display: flex; flex-direction: column; gap: 8px; }
+.plan-price { margin: 0; font-size: 26px; font-weight: 700; }
+.plan-price span { font-size: 14px; font-weight: 400; }
+.plan-features { flex: 1; margin: 4px 0; padding-left: 18px; list-style: disc; font-size: 14px; line-height: 1.8; }
+.plan-form { display: flex; flex-direction: column; gap: 8px; }
+.plan-interval { display: flex; gap: 16px; border: 0; margin: 0; padding: 0; font-size: 14px; }
+
+/* ---------- Premium button and menu mark ---------- */
+.premium-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffd66b, #f5a623);
+  color: #2b1a00;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.premium-pill svg { width: 15px; height: 15px; }
+.premium-pill--paid { cursor: default; }
+a.premium-pill--paid { cursor: pointer; }
+.premium-mark { width: 14px; height: 14px; margin-left: auto; color: #e09400; flex: none; }
+.plan-footnote { margin-top: 16px; text-align: center; }
+.palette.unlock { top: 50%; transform: translate(-50%, -50%); }

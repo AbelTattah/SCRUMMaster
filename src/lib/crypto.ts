@@ -409,6 +409,16 @@ export function isEncrypted(value: string | null | undefined): boolean {
   return typeof value === "string" && value.startsWith(ENC_PREFIX);
 }
 
+/**
+ * Never let the UNREADABLE placeholder overwrite the real text: an editor
+ * shows it for a task this device can't decrypt yet, and saving the task (a
+ * new time, say) would otherwise replace the ciphertext with the placeholder
+ * for good. Returns the stored value to keep, or null for a real edit.
+ */
+export function keepUnreadable(text: string | null | undefined, stored: string | null | undefined): string | null {
+  return text?.trim() === UNREADABLE && isEncrypted(stored) ? stored! : null;
+}
+
 export async function encryptField(key: CryptoKey, text: string): Promise<string> {
   return ENC_PREFIX + (await encryptBytes(key, utf8(text)));
 }

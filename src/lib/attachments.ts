@@ -7,7 +7,7 @@ import {
   attachmentUploadUrl,
   removeAttachmentObject,
 } from "@/app/actions/attachments";
-import { contentKey, keys } from "@/lib/keys";
+import { contentKey, keys, previousKeys } from "@/lib/keys";
 import { localdb } from "@/lib/localdb";
 import { MAX_ATTACHMENT_BYTES, type Attachment } from "@/lib/taskModel";
 
@@ -45,7 +45,7 @@ export async function addAttachment(
   const key = contentKey();
 
   if (!guest && !key) {
-    return { error: "Unlock your tasks to attach files." };
+    return { error: "Your tasks are still opening. Try again in a moment." };
   }
 
   const bytes = await file.arrayBuffer();
@@ -120,15 +120,24 @@ export async function readAttachment(
   const session = keys();
 
   if (!session) {
-    throw new Error("Unlock your tasks to open files.");
+    throw new Error("Your tasks are still opening. Try again in a moment.");
   }
 
-  try {
-    return await decryptFile(session.orgKey ?? session.dek, data);
-  } catch {
-    // Attached while the account was personal.
-    return decryptFile(session.dek, data);
+  // The content key; the personal key (attached while the account was
+  // personal); then keys from before a "start over" the user opened again.
+  const candidates = [session.orgKey, session.dek, ...previousKeys()].filter(
+    (key): key is CryptoKey => Boolean(key),
+  );
+
+  for (const key of candidates) {
+    try {
+      return await decryptFile(key, data);
+    } catch {
+      // try the next key
+    }
   }
+
+  throw new Error("This file was encrypted with keys this device doesn't have.");
 }
 
 export async function deleteAttachment(todoId: string, id: string, guest: boolean): Promise<void> {

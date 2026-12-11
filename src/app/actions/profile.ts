@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireOnboardedUser } from "@/lib/auth";
+import { memberSlotError } from "@/lib/data/billing";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
@@ -206,6 +207,12 @@ export async function associateMember(formData: FormData): Promise<void> {
       "error",
       `${member.name} already belongs to another organization.`,
     );
+  }
+
+  const blocked = await memberSlotError(current.organization);
+
+  if (blocked) {
+    back("/account?tab=organization", "error", blocked);
   }
 
   const { error } = await setOrganization(member.id, current.organization.id);

@@ -34,7 +34,7 @@ Desktop: Windows installer (Electron shell)
 > Scrum Master is a fast, offline-first task manager for you and your team.
 > Track today's work, assign it to anyone (even before they sign up),
 > get reminded before tasks start, and ship a stand-up report — PDF or Word —
-> in one click. Your task titles are end-to-end encrypted; we can't read them.
+> in one click. Your tasks are end-to-end encrypted; we can't read them.
 
 **Primary CTA:** `Start for free` → /register
 **Secondary CTA:** `See how it works` → #how-it-works
@@ -42,14 +42,14 @@ Desktop: Windows installer (Electron shell)
 
 **Hero visual suggestion:** animated screenshot of the Today board with sticky
 notes popping out, plus the offline pill in the header. Show the encryption
-badge ("Zero-knowledge").
+badge ("End-to-end encrypted").
 
 ---
 
 ## Social proof / trust strip
 
 - "Works offline — your tasks are always with you"
-- "End-to-end encrypted — zero-knowledge"
+- "End-to-end encrypted — no extra passwords"
 - "PDF + Word stand-up reports"
 - "Desktop app available"
 - "No credit card to start"
@@ -97,7 +97,7 @@ badge ("Zero-knowledge").
 - Create an organization in seconds.
 - Invite members by email — no account required on their side yet.
 - Assign and update tasks for them right away.
-- Members unlock encrypted org tasks automatically when they first sign in.
+- Members receive the team key automatically from any teammate's open app.
 - XP + levels for completed tasks; a leaderboard for the team.
 - Org owners see every task; members see their own.
 
@@ -112,14 +112,15 @@ badge ("Zero-knowledge").
 - Org owners can download org-wide reports; members see their own.
 - Share-ready formatting — no Word "repair content" prompts.
 
-### 5. Private by design (zero-knowledge)
+### 5. Private by design
 
-- Task titles and blockers are end-to-end encrypted in the browser.
-- The server stores ciphertext only. We cannot read your tasks.
-- Recovery via a 24-word phrase; auto-generated sign-in key with a copy button
-  for password-less accounts.
+- Task titles, blockers, details and attachments are end-to-end encrypted in
+  the browser. The server stores ciphertext only — we can't read your tasks.
+- No extra password: a new device opens with a passkey (Face ID, fingerprint,
+  Windows Hello), approval from a signed-in device, or a recovery key.
+- Password resets never touch the keys.
 - Backwards compatible with legacy plaintext — no migration step required.
-- Admins and org owners keep access to all org tasks.
+- Org owners see all org tasks (they hold the team key, like every member).
 
 ### 6. Works offline, everywhere
 
@@ -138,8 +139,8 @@ badge ("Zero-knowledge").
 
 ## How it works (3 steps)
 
-1. **Sign up in seconds.** Create your account — we generate an encryption key
-   from your password and a 24-word recovery phrase. No setup wizard.
+1. **Sign up in seconds.** Email or Google — your encryption keys are made on
+   your device. One tap adds a passkey. No setup wizard.
 2. **Add your tasks.** Type a title, press Enter. Set times, assign teammates
    (even ones without accounts yet). Everything encrypts in the browser.
 3. **Report and share.** Pick a period, generate a stand-up report, export to
@@ -157,13 +158,15 @@ badge ("Zero-knowledge").
 
 ## Security & privacy section
 
-- End-to-end encryption of task titles and blockers (AES-GCM, AES-256-GCM).
-- KEK derived via PBKDF2 (310,000 iterations) from your password.
-- Recovery phrase (BIP-39, 24 words) wraps the same key package.
-- Org keys minted by the owner; members receive an ECDH grant.
-- Zero-knowledge: the server never sees plaintext.
+- End-to-end encryption: AES-256-GCM on the device; the server stores
+  ciphertext and locked key copies it cannot open.
+- New devices: passkey (WebAuthn PRF), approval from a signed-in device with a
+  matching 6-digit code, or a recovery key.
+- Team key granted member-to-member, locked to each member's public key.
+- Honest caveat: losing every device, passkey and recovery key loses the old
+  tasks — we cannot recover them. Say so wherever recovery comes up.
 - Legacy plaintext auto-re-encrypts on sync — no migration step.
-- Admins and org owners retain access to all org tasks.
+- Org owners see all org tasks.
 
 ---
 
@@ -179,8 +182,8 @@ badge ("Zero-knowledge").
 ## FAQ
 
 **Q: Is my data really private?**
-A: Yes. Task titles and blockers are encrypted in your browser before they
-leave your device. We store ciphertext only.
+A: Yes. Task titles, notes and attachments are encrypted on your device
+before they leave it. We store ciphertext only and can't read your tasks.
 
 **Q: Does it work offline?**
 A: Yes. Tasks are stored in an encrypted local mirror. Create, edit and
@@ -195,8 +198,13 @@ A: PDF and Word (.docx), in daily, weekly and monthly windows. Owners can
 download org-wide reports.
 
 **Q: What if I forget my password?**
-A: Use your 24-word recovery phrase to restore access. Password-less accounts
-get an auto-generated sign-in key you can copy.
+A: Reset it from the sign-in page. Your encryption keys don't depend on your
+password, so your tasks stay readable.
+
+**Q: What if I lose my phone or laptop?**
+A: Open your tasks on the new one with your passkey, from another signed-in
+device, or with your recovery key. If all of those are gone, nobody —
+including us — can open the old tasks.
 
 **Q: Is there a mobile app?**
 A: The web app is responsive and installable as a PWA on phones and tablets.
@@ -249,7 +257,7 @@ A native mobile app is on the roadmap.
 - Report screenshot (stand-up document)
 - Notifications screenshot
 - Team/leaderboard screenshot
-- Encryption diagram (password → KEK → DEK → encrypted task)
+- Encryption diagram (device → key package → passkey / device / recovery locks → encrypted task)
 - Logo wordmark (light + dark variants) — already in `/public`
 - App icons (192/512) — already in `/public/icons`
 - Desktop installer file

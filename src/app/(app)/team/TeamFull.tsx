@@ -73,7 +73,7 @@ export default async function TeamPage({
         <div className="page-heading">
           <h1 className="greeting">Team todos</h1>
           <p className="date-line">
-            {organization.name} ΓÇö everything your members are working on.
+            {organization.name} — everything your members are working on.
           </p>
         </div>
       </header>
@@ -81,7 +81,7 @@ export default async function TeamPage({
       <section className="card team-members">
         <h2 className="card-title">Members</h2>
         <p className="card-sub">
-          Attach people by email ΓÇö no account needed on their side yet. Assign
+          Attach people by email — no account needed on their side yet. Assign
           and update tasks for them right away; they pick everything up when
           they first sign in.
         </p>
@@ -151,7 +151,7 @@ export default async function TeamPage({
           autoFocusAdd={false}
           emptyHint={
             <>
-              Nothing here yet ΓÇö assign a task from Add Todo, or wait for your
+              Nothing here yet — assign a task from Add Todo, or wait for your
               members to add their own.
             </>
           }

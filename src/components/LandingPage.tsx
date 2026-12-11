@@ -15,6 +15,8 @@ import {
   Wifi,
   Zap,
 } from "lucide-react";
+import { PlanCards } from "@/components/billing/PlanCards";
+import { TRIAL_DAYS, billingEnabled } from "@/lib/billing";
 
 export const metadata: Metadata = {
   title: "Scrum Master — tasks, teams and stand-up reports",
@@ -49,21 +51,32 @@ export default function LandingPage() {
             <Link href="/downloads" className="text-sm text-neutral-600 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white">
               Download
             </Link>
+            {billingEnabled() ? (
+              <Link href="/pricing" className="text-sm text-neutral-600 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white">
+                Pricing
+              </Link>
+            ) : null}
             <Link href="#faq" className="text-sm text-neutral-600 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white">
               FAQ
             </Link>
           </nav>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* The menu above is hidden on small screens. */}
+            {billingEnabled() ? (
+              <Link href="/pricing" className="px-1 py-2 text-sm font-semibold text-neutral-800 dark:text-neutral-200 md:hidden">
+                Pricing
+              </Link>
+            ) : null}
             <Link
               href="/login"
-              className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 px-4 py-2 text-sm font-semibold text-neutral-800 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900"
+              className="inline-flex items-center gap-1.5 rounded-full border border-neutral-300 px-3 py-2 text-sm sm:px-4 font-semibold text-neutral-800 transition-colors hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900"
             >
               Sign in
             </Link>
             <Link
               href="/register"
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#21005D] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#2E0480] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#21005D] px-3 py-2 text-sm sm:px-4 font-semibold text-white transition-colors hover:bg-[#2E0480] dark:bg-white dark:text-black dark:hover:bg-neutral-200"
             >
               Get started
             </Link>
@@ -212,7 +225,7 @@ export default function LandingPage() {
               {
                 icon: Lock,
                 title: "Private by design",
-                body: "End-to-end encrypted task titles and blockers. Zero-knowledge — we can't read your tasks.",
+                body: "Task titles, notes and attachments are end-to-end encrypted on your devices. We can't read your tasks, and there's no extra password to remember.",
               },
               {
                 icon: Wifi,
@@ -246,7 +259,7 @@ export default function LandingPage() {
 
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[
-              { n: "1", title: "Sign up in seconds", body: "We generate an encryption key from your password and give you backup codes to save. No setup wizard." },
+              { n: "1", title: "Sign up in seconds", body: "Email or Google. Your encryption keys are made on your device. Add a passkey and a new phone opens your tasks with Face ID or a fingerprint." },
               { n: "2", title: "Add your tasks", body: "Type a title, press Enter. Set times, assign teammates — even ones without accounts yet." },
               { n: "3", title: "Report and share", body: "Pick a period, generate a stand-up report, export to PDF or Word. Send it to your team." },
             ].map(({ n, title, body }) => (
@@ -315,16 +328,16 @@ export default function LandingPage() {
               Private by design
             </h2>
             <p className="mt-3 text-base leading-relaxed text-neutral-600 dark:text-neutral-400">
-              Zero-knowledge end-to-end encryption. We store ciphertext; we can&rsquo;t read your tasks.
+              End-to-end encryption: task content is locked on your devices before it reaches us. We store ciphertext; we can&rsquo;t read your tasks.
             </p>
           </div>
 
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[
-              { title: "End-to-end encryption", body: "Task titles and blockers encrypted in your browser before they leave your device." },
-              { title: "Password-derived keys", body: "Your password secures your data. No plaintext keys on the server." },
-              { title: "Backup codes", body: "Backup codes bring everything back. Lose your password, keep your data." },
-              { title: "Team access", body: "Owners grant access; members receive it. Access is scoped, not open." },
+              { title: "End-to-end encryption", body: "Task titles, notes and attachments are encrypted (AES-256-GCM) on your device before they leave it." },
+              { title: "No extra passwords", body: "Open your tasks on a new device with a passkey (Face ID, fingerprint or Windows Hello), or approve it from one you're signed in on." },
+              { title: "Forgot your password?", body: "Reset it from your email. Your keys don't depend on your password, so your tasks stay readable." },
+              { title: "Team keys", body: "Teammates hand the team key to new members automatically, locked so only that member's devices can open it." },
               { title: "Works offline", body: "Encrypted local mirror. Create, edit, complete with no connection." },
               { title: "Seamless migration", body: "Older data auto-upgrades. No migration step required." },
             ].map(({ title, body }) => (
@@ -374,6 +387,29 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* ---------- Pricing ---------- */}
+      {billingEnabled() ? (
+        <section id="pricing" className="border-b border-neutral-200/70 dark:border-neutral-900">
+          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+            <div className="mx-auto max-w-2xl text-center">
+              <h2 className="text-3xl font-bold tracking-tight text-neutral-900 dark:text-white sm:text-4xl">
+                Simple pricing
+              </h2>
+              <p className="mt-3 text-base leading-relaxed text-neutral-600 dark:text-neutral-400">
+                Start free. Every team feature is yours for {TRIAL_DAYS} days, with no card.
+              </p>
+            </div>
+            <PlanCards />
+            <p className="mt-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
+              Pay by card or mobile money.{" "}
+              <Link href="/pricing" className="underline underline-offset-2">
+                See yearly prices and details
+              </Link>
+            </p>
+          </div>
+        </section>
+      ) : null}
+
       {/* ---------- FAQ ---------- */}
       <section id="faq" className="border-b border-neutral-200/70 dark:border-neutral-900">
         <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6 sm:py-20">
@@ -386,7 +422,7 @@ export default function LandingPage() {
             {[
               {
                 q: "Is my data really private?",
-                a: "Yes. Task titles and blockers are encrypted in your browser before they leave your device. We store ciphertext only.",
+                a: "Yes. Task titles, notes and attachments are encrypted on your device before they leave it. We store ciphertext only and can't read your tasks.",
               },
               {
                 q: "Does it work offline?",
@@ -402,7 +438,11 @@ export default function LandingPage() {
               },
               {
                 q: "What if I forget my password?",
-                a: "Use one of your backup codes to restore access. Password-less accounts get an auto-generated sign-in key you can copy.",
+                a: "Reset it from the sign-in page. Your encryption keys don't depend on your password, so all your tasks stay readable.",
+              },
+              {
+                q: "What if I lose my phone or laptop?",
+                a: "Open your tasks on the new one with your passkey, from another device you're signed in on, or with your recovery key. If every one of those is gone, nobody, including us, can open your old tasks.",
               },
               {
                 q: "Is there a mobile app?",
@@ -469,6 +509,9 @@ export default function LandingPage() {
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-900 dark:text-white">Resources</h3>
               <ul className="mt-3 space-y-2 text-sm text-neutral-600 dark:text-neutral-400">
+                {billingEnabled() ? (
+                  <li><Link href="/pricing" className="transition-colors hover:text-neutral-900 dark:hover:text-white">Pricing</Link></li>
+                ) : null}
                 <li><Link href="#faq" className="transition-colors hover:text-neutral-900 dark:hover:text-white">FAQ</Link></li>
                 <li><Link href="/landing" className="transition-colors hover:text-neutral-900 dark:hover:text-white">Landing</Link></li>
               </ul>
@@ -484,7 +527,7 @@ export default function LandingPage() {
           </div>
           <div className="mt-8 flex flex-col items-center justify-between gap-3 border-t border-neutral-200/80 pt-6 sm:flex-row dark:border-neutral-800/80">
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              &copy; Scrum Master. Built for teams that ship.
+              &copy; {new Date().getFullYear()} Tattah Technologies. Built for teams that ship.
             </p>
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
               GDPR-compliant. End-to-end encrypted.

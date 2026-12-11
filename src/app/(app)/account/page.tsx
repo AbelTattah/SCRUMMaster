@@ -11,6 +11,7 @@ import {
   updateProfileAction,
   updateScrumRole,
 } from "@/app/actions/profile";
+import { EncryptionSettings } from "@/components/account/EncryptionSettings";
 import { ChangePasswordForm, SetPasswordForm } from "@/components/account/PasswordForms";
 import { AvatarForm } from "@/components/AvatarForm";
 import { ExportDataButton } from "@/components/ExportDataButton";
@@ -27,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getCurrentUser, requireOnboardedUser } from "@/lib/auth";
+import { billingEnabled } from "@/lib/billing";
 import { listMembers } from "@/lib/data/profiles";
 import { avatarUrl, firstParam } from "@/lib/utils";
 
@@ -66,8 +68,8 @@ export default async function AccountPage({
             Sign in to sync tasks, join teams, generate reports, and access all features.
           </p>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-            <Link className="btn-add" href="/login">Sign in</Link>
-            <Link className="btn-small" href="/register">Create account</Link>
+            <Link className="btn-primary btn-small" href="/login">Sign in</Link>
+            <Link className="btn-ghost btn-small" href="/register">Create account</Link>
           </div>
         </section>
       </div>
@@ -106,6 +108,12 @@ export default async function AccountPage({
         >
           Organization
         </Link>
+
+        {billingEnabled() ? (
+          <Link className="page-tab" href="/billing">
+            Billing
+          </Link>
+        ) : null}
       </nav>
 
       {tab === "organization" ? (
@@ -351,14 +359,27 @@ export default async function AccountPage({
                 ) : (
                   <>
                     <p className="card-sub">
-                      Use at least 8 characters — your tasks stay readable with the
-                      new password.
+                      Use at least 8 characters.
                     </p>
 
                     <ChangePasswordForm />
                   </>
                 )}
               </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Encryption</CardTitle>
+              <CardDescription>
+                How a new phone or computer opens your tasks — no extra password.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <EncryptionSettings
+                user={{ id: user.id, email: user.profile.email, name: user.profile.name }}
+              />
             </CardContent>
           </Card>
 

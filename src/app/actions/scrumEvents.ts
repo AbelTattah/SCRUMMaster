@@ -1,6 +1,7 @@
 "use server";
 
 import { requireOnboardedUser } from "@/lib/auth";
+import { canUseTeam } from "@/lib/data/billing";
 import {
   listDailyScrum,
   listSprintReviews,
@@ -20,6 +21,11 @@ export async function saveSprintReviewAction(
   actionItems: string,
 ) {
   const current = await requireOnboardedUser();
+
+  if (!(await canUseTeam(current))) {
+    throw new Error("Sprint reviews need the Team plan.");
+  }
+
   return saveSprintReview(
     sprintId,
     current.id,
@@ -41,6 +47,11 @@ export async function saveDailyScrumAction(
   blockers: string,
 ) {
   const current = await requireOnboardedUser();
+
+  if (!(await canUseTeam(current))) {
+    throw new Error("Daily Scrum entries need the Team plan.");
+  }
+
   return saveDailyScrum(
     sprintId,
     current.id,
