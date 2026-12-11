@@ -1,6 +1,8 @@
 "use client";
 
+import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useFormStatus } from "react-dom";
 
 import { addMember, removeMember } from "@/app/actions/team";
 import { ActivateMemberButton } from "@/components/ActivateMemberButton";
@@ -10,6 +12,23 @@ import type { Member } from "@/lib/types";
 import { avatarUrl } from "@/lib/utils";
 
 const PAGE_SIZE = 24;
+
+/** Disabled while the invite is being sent, so it cannot be submitted twice. */
+function AddMemberButton() {
+  const { pending } = useFormStatus();
+
+  return (
+    <button
+      className="btn-primary btn-small inline-flex items-center justify-center gap-1.5 disabled:cursor-wait disabled:opacity-70"
+      type="submit"
+      disabled={pending}
+      aria-busy={pending}
+    >
+      {pending ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
+      {pending ? "Adding…" : "Add member"}
+    </button>
+  );
+}
 
 export function TeamMembers({
   members,
@@ -59,9 +78,7 @@ export function TeamMembers({
             required
           />
         </label>
-        <button className="btn-primary btn-small" type="submit">
-          Add member
-        </button>
+        <AddMemberButton />
       </form>
 
       <div className="list-tools">
