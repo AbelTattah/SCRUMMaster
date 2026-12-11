@@ -6194,3 +6194,19 @@ body:has(.gate-notice) .content { padding-bottom: 96px; }
     .nexus-create .nexus-purpose { width: 100%; height: 40px; }
 }
 .task-table-head > :nth-child(2) { padding-left: 15px; }
+
+/* Add-member buttons line up with the input they sit beside. */
+.inline-form.member-add > button,
+.inline-form.add-member > button {
+  height: 36px;
+  align-self: flex-end;
+  margin-bottom: 0;
+}
+@media (max-width: 767px) {
+  .inline-form.member-add > button,
+  .inline-form.add-member > button {
+    width: 100%;
+    height: 44px;
+    align-self: stretch;
+  }
+}
