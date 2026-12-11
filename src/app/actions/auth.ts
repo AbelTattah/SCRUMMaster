@@ -4,7 +4,6 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { getCurrentUser, requireUser } from "@/lib/auth";
-import { saveCryptoMaterial } from "@/app/actions/crypto";
 import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { findProfileByEmail, updateProfile } from "@/lib/data/profiles";
@@ -114,9 +113,10 @@ const CRYPTO_LIMITS: Record<string, number> = {
 const CRYPTO_B64 = /^[A-Za-z0-9+/=_\-.]+$/;
 
 /**
- * Create the account (step 1). The client generates the encryption keys
- * from the password it just typed and sends the *wrapped* results along —
- * this action stores them in user_metadata without ever deriving anything.
+ * Create the account (step 1). The end-to-end encryption keys are created
+ * on the user's device when the app first opens (createAccountKeys). A page
+ * loaded before passkeys may still send password-wrapped keys; they are
+ * stored as before and open like any password-era account.
  */
 export async function registerStepOne(formData: FormData): Promise<RegisterResult> {
   const name = field(formData, "name").trim();
@@ -128,7 +128,11 @@ export async function registerStepOne(formData: FormData): Promise<RegisterResul
   for (const key of ["crypto_salt", "crypto_wrapped", "crypto_pub"]) {
     const value = field(formData, key);
 
-    if (!value || value.length > CRYPTO_LIMITS[key] || !CRYPTO_B64.test(value)) {
+    if (!value) {
+      continue;
+    }
+
+    if (value.length > CRYPTO_LIMITS[key] || !CRYPTO_B64.test(value)) {
       return { error: "Encryption setup failed — reload the page and try again." };
     }
 
@@ -181,6 +185,10 @@ export async function registerStepOne(formData: FormData): Promise<RegisterResul
     return { error: "Your account was created. Please sign in to continue." };
   }
 
+  // Guest mode wins over a real session, so leaving it here is what keeps the
+  // new account signed in.
+  (await cookies()).delete("scrum-guest");
+
   return { error: null };
 }
 
@@ -190,9 +198,7 @@ export interface CompleteRegistrationResult {
 }
 
 /**
- * Finish onboarding (step 2). `crypto_recovery` is the key package wrapped
- * under the recovery phrase — saved here, shown to the user on this same
- * screen before submitting.
+ * Finish onboarding (step 2): personal account, or a new organization.
  */
 export async function completeRegistration(
   formData: FormData,
@@ -204,15 +210,6 @@ export async function completeRegistration(
   }
 
   const type = field(formData, "account_type") === "organization" ? "organization" : "personal";
-  const recovery = field(formData, "crypto_recovery").trim();
-
-  if (recovery) {
-    const saved = await saveCryptoMaterial({ recovery });
-
-    if (saved.error) {
-      return { error: saved.error, next: "" };
-    }
-  }
 
   if (type === "personal") {
     const { error } = await updateProfile(current.id, {

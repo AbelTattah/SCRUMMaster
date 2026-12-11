@@ -33,7 +33,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         <main className="auth-wrap">{children}</main>
 
         <footer className="auth-foot">
-          © {new Date().getFullYear()} Scrum Master · Tasks, reminders and your team
+          © {new Date().getFullYear()} Tattah Technologies · Scrum Master
         </footer>
       </div>
     </div>

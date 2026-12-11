@@ -1,27 +1,17 @@
-﻿"use client";
+"use client";
 
 /**
- * Choose a new password from the emailed reset link.
- *
- * With a backup code (or legacy recovery phrase): the existing key package
- * is unwrapped and re-wrapped under the new password - tasks stay readable.
- *
- * Without it: a fresh package is installed. Old ciphertext becomes
- * permanently unreadable (the warning says so before they submit).
+ * Choose a new password from the emailed reset link. The encryption keys
+ * don't depend on the password, so every task stays readable afterwards.
+ * Accounts from before passkeys keep a copy of their keys locked with the
+ * password: the new password is handed to the app shell, which re-locks that
+ * copy with it once the keys are open on a device.
  */
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
-import { resetPasswordWithCrypto } from "@/app/actions/crypto";
+import { resetPassword } from "@/app/actions/crypto";
 import { AuthLoading } from "@/components/AuthLoading";
-import {
-  createAccountMaterial,
-  isValidBackupCodeFormat,
-  isValidMnemonic,
-  rewrapPackage,
-  type KeyPackage,
-} from "@/lib/crypto";
-import { fetchMaterial, openWithRecoveryCode, persistNewAccount } from "@/lib/keys";
 
 export function ResetPasswordForm({
   notice,
@@ -33,11 +23,8 @@ export function ResetPasswordForm({
   const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [code, setCode] = useState("");
   const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
-
-  const hasCode = code.trim().length > 0;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -56,64 +43,11 @@ export function ResetPasswordForm({
       return;
     }
 
-    if (hasCode && !isValidMnemonic(code) && !isValidBackupCodeFormat(code)) {
-      setError("Enter a valid backup code (or a legacy 24-word recovery phrase).");
-      return;
-    }
-
     setBusy(true);
     setError("");
 
     try {
-      const fetched = await fetchMaterial();
-      if (fetched.source === "none") {
-        setError("You are offline - reconnect and try again.");
-        setBusy(false);
-        return;
-      }
-
-      const material = fetched.material;
-      let salt: string;
-      let wrapped: string;
-      let pub: string | null = null;
-      let store: { salt: string; pub: string; pkg: KeyPackage };
-
-      if (hasCode && material?.salt && material.recovery) {
-        try {
-          const opened = await openWithRecoveryCode(code, {
-            salt: material.salt,
-            recovery: material.recovery,
-          });
-          const rewrapped = await rewrapPackage(opened.pkg, password, material.salt);
-          salt = material.salt;
-          wrapped = rewrapped.wrapped;
-          store = { salt: material.salt, pub: material.pub ?? "", pkg: opened.pkg };
-        } catch (err) {
-          setError(err instanceof Error ? err.message : "That backup code does not work for this account.");
-          setBusy(false);
-          return;
-        }
-      } else {
-        if (hasCode && material?.salt && !material.recovery) {
-          setError("No backup codes are saved for this account. Reset without a code (existing encrypted tasks may become unreadable).");
-          setBusy(false);
-          return;
-        }
-        const fresh = await createAccountMaterial(password);
-        salt = fresh.salt;
-        wrapped = fresh.wrapped;
-        pub = fresh.pub;
-        store = { salt: fresh.salt, pub: fresh.pub, pkg: fresh.pkg };
-      }
-
-      const result = await resetPasswordWithCrypto({
-        password,
-        confirm,
-        salt,
-        wrapped,
-        pub,
-        recovery: null,
-      });
+      const result = await resetPassword({ password, confirm });
 
       if (result.error) {
         setError(result.error);
@@ -121,7 +55,12 @@ export function ResetPasswordForm({
         return;
       }
 
-      await persistNewAccount(store);
+      try {
+        sessionStorage.setItem("scrum-master.pending-unlock", password);
+      } catch {
+        // ignore
+      }
+
       router.push("/?notice=Password%20updated.");
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
@@ -167,23 +106,6 @@ export function ResetPasswordForm({
             value={confirm}
             onChange={(event) => setConfirm(event.target.value)}
           />
-        </label>
-
-        <label className="field">
-          <span>Backup code (optional)</span>
-          <input
-            className="input"
-            type="text"
-            name="recovery"
-            placeholder="Enter one of your backup codes to keep existing tasks readable"
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <span className="field-hint">
-            With a backup code, your tasks stay readable. Without it, previously encrypted tasks can no longer be opened.
-          </span>
         </label>
 
         <AuthLoading active={busy} />

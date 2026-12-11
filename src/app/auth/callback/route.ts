@@ -13,7 +13,10 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
-      return NextResponse.redirect(new URL(next, url.origin));
+      const response = NextResponse.redirect(new URL(next, url.origin));
+      // Guest mode wins over a real session, so signing in has to end it.
+      response.cookies.delete("scrum-guest");
+      return response;
     }
   }
 

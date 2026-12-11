@@ -1,45 +1,74 @@
-﻿"use client";
+"use client";
 
 /**
- * Registration step 2: account type, plus — for accounts created since
- * encryption — the 24-word recovery phrase. The phrase wraps the same key
- * package the password does, so it restores every task if the password is
- * lost. It must be saved (the checkbox) before the account completes.
+ * Registration step 2: account type. Encryption needs no setup here — the
+ * keys are created on the device when the app first opens.
  */
+import { ChevronDown } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import { completeRegistration } from "@/app/actions/auth";
 import { AuthLoading } from "@/components/AuthLoading";
-import { clearMnemonic, createRecoveryBlob, takeMnemonic } from "@/lib/keys";
 
-export function RegisterTypeForm() {
+type AccountType = "personal" | "organization";
+type SectionId = "type";
+
+const TYPES: { id: AccountType; name: string; detail: string }[] = [
+  { id: "personal", name: "Personal", detail: "A private task list, just for you" },
+  { id: "organization", name: "Organization", detail: "Invite your team and share tasks" },
+];
+
+function Section({
+  number,
+  title,
+  open,
+  complete,
+  onOpen,
+  children,
+}: {
+  number: number;
+  title: string;
+  open: boolean;
+  complete: boolean;
+  onOpen: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className={`onb-section${open ? " is-open" : ""}`}>
+      <button type="button" className="onb-section-head" aria-expanded={open} onClick={onOpen}>
+        <span className="onb-number">{number}</span>
+        <span>{title}</span>
+        {complete && !open ? <span className="onb-complete">Complete</span> : null}
+        <ChevronDown aria-hidden="true" />
+      </button>
+      {open ? <div className="onb-section-body">{children}</div> : null}
+    </section>
+  );
+}
+
+export function RegisterTypeForm({ defaultType = "personal" }: { defaultType?: AccountType }) {
   const router = useRouter();
-  const [type, setType] = useState<"personal" | "organization">("personal");
+  const [type, setType] = useState<AccountType>(defaultType);
   const [orgName, setOrgName] = useState("");
-  const [mnemonic, setMnemonic] = useState<string | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [open, setOpen] = useState<SectionId>("type");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    void takeMnemonic().then(setMnemonic);
-  }, []);
+  const sections: SectionId[] = ["type"];
 
-  async function copyPhrase() {
-    if (!mnemonic) {
-      return;
+  function problem(id: SectionId): string | null {
+    if (id === "type") {
+      const length = orgName.trim().length;
+      return type === "organization" && (length < 2 || length > 80)
+        ? "Enter an organization name (2–80 characters)."
+        : null;
     }
 
-    try {
-      await navigator.clipboard.writeText(mnemonic);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard blocked — the words are selectable as a fallback.
-    }
+    return null;
   }
+
+  const next = sections[sections.indexOf(open) + 1];
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -48,18 +77,23 @@ export function RegisterTypeForm() {
       return;
     }
 
-    if (type === "organization" && (orgName.trim().length < 2 || orgName.trim().length > 80)) {
-      setError("Enter an organization name (2–80 characters).");
+    // Move through the sections one at a time, then finish.
+    const blocked = next ? (problem(open) ? open : null) : sections.find((id) => problem(id));
+
+    if (blocked) {
+      setOpen(blocked);
+      setError(problem(blocked));
       return;
     }
 
-    if (mnemonic && !confirmed) {
-      setError("Save your recovery phrase first.");
+    setError(null);
+
+    if (next) {
+      setOpen(next);
       return;
     }
 
     setBusy(true);
-    setError(null);
 
     try {
       const data = new FormData();
@@ -67,18 +101,6 @@ export function RegisterTypeForm() {
 
       if (type === "organization") {
         data.set("org_name", orgName.trim());
-      }
-
-      if (mnemonic) {
-        const recovery = await createRecoveryBlob(mnemonic);
-
-        if (!recovery) {
-          setError("Could not prepare your recovery phrase — go back and sign in again.");
-          setBusy(false);
-          return;
-        }
-
-        data.set("crypto_recovery", recovery);
       }
 
       const result = await completeRegistration(data);
@@ -89,10 +111,6 @@ export function RegisterTypeForm() {
         return;
       }
 
-      if (mnemonic) {
-        await clearMnemonic();
-      }
-
       router.push(result.next);
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
@@ -100,89 +118,64 @@ export function RegisterTypeForm() {
     }
   }
 
+  const section = (id: SectionId, title: string, children: ReactNode) => (
+    <Section
+      number={sections.indexOf(id) + 1}
+      title={title}
+      open={open === id}
+      complete={!problem(id)}
+      onOpen={() => {
+        setOpen(id);
+        setError(null);
+      }}
+    >
+      {children}
+    </Section>
+  );
+
   return (
-    <form className="auth-form" onSubmit={submit}>
-      <div className="seg-wrap">
-        <span className="seg-label" id="account-type-label">
-          Account type
-        </span>
-        <div className="seg" role="radiogroup" aria-labelledby="account-type-label">
-          <label>
-            <input
-              type="radio"
-              name="account_type"
-              value="personal"
-              checked={type === "personal"}
-              onChange={() => setType("personal")}
-            />
-            Personal
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="account_type"
-              value="organization"
-              checked={type === "organization"}
-              onChange={() => setType("organization")}
-            />
-            Organization
-          </label>
-        </div>
-        <span className="field-hint">
-          Personal keeps a private task list. Organization lets you add members
-          and see the tasks they share with the organization.
-        </span>
-      </div>
+    <form onSubmit={submit} noValidate>
+      <h1 className="onb-title">Set up your account</h1>
 
-      {type === "organization" ? (
-        <label className="field">
-          <span>Organization name</span>
-          <input
-            className="input"
-            type="text"
-            name="org_name"
-            placeholder="e.g. Acme Studio"
-            maxLength={80}
-            required
-            value={orgName}
-            onChange={(event) => setOrgName(event.target.value)}
-          />
-          <span className="field-hint">Only used for organization accounts.</span>
-        </label>
-      ) : null}
-
-      {mnemonic ? (
-        <div className="recovery-block">
-          <p className="recovery-title">Your recovery phrase</p>
-          <p className="field-hint">
-            These 24 words restore your tasks if you ever forget your
-            password. Save them somewhere safe — we cannot recover them for
-            you.
-          </p>
-
-          <ol className="recovery-words" aria-label="Recovery phrase">
-            {mnemonic.split(" ").map((word, index) => (
-              <li key={`${word}-${index}`}>
-                <span className="recovery-index">{index + 1}</span>
-                {word}
-              </li>
+      {section(
+        "type",
+        "Account type",
+        <>
+          <div className="onb-rows" role="radiogroup" aria-label="Account type">
+            {TYPES.map((option) => (
+              <label key={option.id} className={`onb-row onb-choice${type === option.id ? " is-selected" : ""}`}>
+                <span>
+                  <strong>{option.name}</strong>
+                  <small>{option.detail}</small>
+                </span>
+                <input
+                  type="radio"
+                  name="account_type"
+                  value={option.id}
+                  checked={type === option.id}
+                  onChange={() => setType(option.id)}
+                />
+              </label>
             ))}
-          </ol>
+          </div>
 
-          <button className="btn-ghost recovery-copy" type="button" onClick={() => void copyPhrase()}>
-            {copied ? "Copied" : "Copy phrase"}
-          </button>
-
-          <label className="recovery-confirm">
-            <input
-              type="checkbox"
-              checked={confirmed}
-              onChange={(event) => setConfirmed(event.target.checked)}
-            />
-            <span>I have saved my recovery phrase.</span>
-          </label>
-        </div>
-      ) : null}
+          {type === "organization" ? (
+            <label className="onb-row">
+              <span>
+                <strong>Organization name</strong>
+              </span>
+              <input
+                className="input"
+                type="text"
+                placeholder="e.g. Acme Studio"
+                maxLength={80}
+                value={orgName}
+                onChange={(event) => setOrgName(event.target.value)}
+              />
+            </label>
+          ) : null}
+        </>,
+      )}
 
       {error ? (
         <p className="auth-error" role="alert">
@@ -192,9 +185,11 @@ export function RegisterTypeForm() {
 
       <AuthLoading active={busy} />
 
-      <button className="btn-primary" type="submit" disabled={busy}>
-        {busy ? "Creating account…" : "Create account"}
-      </button>
+      <div className="onb-actions">
+        <button className="onb-button" type="submit" disabled={busy}>
+          {busy ? "Creating account…" : next ? "Continue" : "Get started"}
+        </button>
+      </div>
     </form>
   );
 }

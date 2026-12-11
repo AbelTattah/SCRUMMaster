@@ -458,7 +458,6 @@ svg {
     gap: 8px;
     /* -20% height */
     height: 34px;
-    margin-top: 30px;
     padding: 0 16px;
     border: 1.5px solid var(--line);
     border-radius: var(--radius-sm);
@@ -641,7 +640,6 @@ svg {
     display: flex;
     align-items: center;
     gap: 16px;
-    transform: translateY(-5px); /* design sits slightly above centre */
 }
 
 .bell {
@@ -738,8 +736,9 @@ svg {
 
 .page-header {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
+    gap: 12px;
 }
 
 .greeting {
@@ -763,7 +762,6 @@ svg {
     align-items: center;
     gap: 14px;
     height: 34px; /* -20% height */
-    margin-top: 30px;
     padding: 0 20px;
     border-radius: var(--radius-sm);
     background: var(--purple);
@@ -1511,13 +1509,8 @@ svg {
         font-size: 14px;
     }
 
-    .btn-add {
+    .page-header-actions .btn-add {
         display: none;
-    }
-
-    /* Shorter heading on phones — keep the notes button optically centred. */
-    .btn-sticky {
-        margin-top: 4px;
     }
 
     .fab {
@@ -2335,6 +2328,7 @@ svg {
 .profile-grid--single {
     display: flex;
     flex-direction: column;
+    align-items: stretch;
     gap: 22px;
     width: 100%;
     max-width: min(100%, 1100px);
@@ -2463,7 +2457,7 @@ svg {
 
 .inline-form {
     display: flex;
-    align-items: flex-start;
+    align-items: flex-end;
     gap: 10px;
 }
 
@@ -2474,7 +2468,7 @@ svg {
 
 .inline-form .btn-small {
     flex: none;
-    margin-top: 26px; /* lines the button up with the input, not the label */
+    height: 36px;
 }
 
 .member-list {
@@ -3164,7 +3158,6 @@ svg {
 
 .empty-card {
     width: 100%;
-    max-width: min(100%, 900px);
     margin-top: 22px;
     padding: 42px 28px;
     text-align: center;
@@ -4120,7 +4113,9 @@ button.chip:disabled {
     font-size: 14px;
 }
 
-.report-download {
+.report-downloads {
+    display: flex;
+    gap: 8px;
     margin-left: auto;
 }
 
@@ -4241,9 +4236,12 @@ button.chip:disabled {
         gap: 10px;
     }
 
-    .report-download {
+    .report-downloads {
         flex: 1 0 100%;
-        margin-left: 0;
+    }
+
+    .report-download {
+        flex: 1;
         text-align: center;
     }
 
@@ -4608,7 +4606,6 @@ button.chip:disabled {
 .btn-add {
     background: hsl(var(--primary));
     color: hsl(var(--primary-foreground));
-    margin-top: 30px;
 }
 
 .btn-add:hover {
@@ -6088,3 +6085,95 @@ button.account-action {
 .account-row.is-current .account-select { cursor: default; }
 .account-row.is-current .account-current-tag { margin-right: 4px; }
 
+/* ---------- Onboarding (sign-up) ---------- */
+.onb { display: grid; grid-template-columns: 240px minmax(0, 1fr) 240px; min-height: var(--vh); background: var(--surface); color: var(--ink); }
+.onb-side { display: flex; flex-direction: column; align-items: flex-start; padding: 24px; }
+.onb-logo img { height: 28px; width: auto; }
+.onb-steps { margin: 56px 0 0; padding: 0; list-style: none; }
+.onb-steps li { position: relative; display: flex; align-items: center; gap: 10px; height: 30px; font-size: 13px; color: var(--muted); }
+.onb-steps li + li::before { content: ""; position: absolute; left: 7px; top: -7px; height: 14px; width: 1px; background: var(--line); }
+.onb-steps li.is-current { color: var(--purple-ink); font-weight: 600; }
+.onb-dot { display: grid; place-items: center; width: 15px; height: 15px; flex: none; border: 1.5px solid currentColor; border-radius: 50%; }
+.is-done .onb-dot { border-color: #16a34a; background: #16a34a; color: #fff; }
+.onb-dot svg { width: 10px; height: 10px; stroke-width: 4; }
+.onb-restart button { margin-top: 24px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; cursor: pointer; }
+.onb-main { width: 100%; max-width: 440px; justify-self: center; padding: 96px 0 48px; }
+.onb-title { margin: 0 0 20px; font-size: 20px; font-weight: 700; }
+.onb-info { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 12px; border: 1px solid color-mix(in srgb, var(--purple-ink) 22%, transparent); border-radius: 8px; background: var(--tint-purple); font-size: 13px; line-height: 1.45; }
+.onb-info svg { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+.onb-section { border-bottom: 1px solid var(--line); }
+.onb-section-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 16px 0; border: 0; background: none; color: inherit; font-size: 14px; font-weight: 500; text-align: left; cursor: pointer; }
+.onb-section-head > svg { width: 16px; height: 16px; margin-left: auto; color: var(--muted); transition: transform 0.15s ease; }
+.is-open .onb-section-head > svg { transform: rotate(180deg); }
+.onb-number { display: grid; place-items: center; width: 19px; height: 19px; flex: none; border-radius: 50%; background: var(--panel-bg); font-size: 11px; font-weight: 600; }
+.is-open .onb-number { background: var(--ink); color: var(--surface); }
+.onb-complete { margin-left: auto; padding: 2px 8px; border-radius: 6px; background: var(--success-soft); color: var(--success-text); font-size: 11px; }
+.onb-complete + svg { margin-left: 4px !important; }
+.onb-section-body, .onb-rows { display: grid; gap: 8px; }
+.onb-section-body { padding-bottom: 16px; }
+.onb-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 10px 12px; border: 1.5px solid transparent; border-radius: 10px; background: var(--panel-bg); font-size: 13px; }
+.onb-row strong { display: block; font-weight: 600; }
+.onb-row small { display: block; font-size: 12px; color: var(--muted); }
+.onb-row .input { width: 210px; max-width: 58%; height: 36px; background: var(--surface); font-size: 13px; }
+.onb-choice { cursor: pointer; }
+.onb-choice.is-selected { border-color: var(--purple-ink); }
+.onb-choice input { width: 16px; height: 16px; flex: none; accent-color: var(--purple); }
+.onb-actions { display: flex; justify-content: flex-end; margin-top: 18px; }
+.onb-actions--split { align-items: center; justify-content: space-between; gap: 12px; }
+.onb-actions p { margin: 0; font-size: 13px; color: var(--muted); }
+.onb-actions p a { color: var(--purple-ink); font-weight: 600; text-decoration: none; }
+.onb-button { height: 38px; padding: 0 18px; border: 0; border-radius: 8px; background: var(--purple); color: var(--on-accent); font-size: 13px; font-weight: 600; cursor: pointer; }
+.onb-button:hover { background: var(--purple-hover); }
+.onb-button:disabled { opacity: 0.6; cursor: not-allowed; }
+.onb .auth-password-field .input { padding-right: 60px; }
+.onb-show { position: absolute; right: 8px; bottom: 0; height: 42px; border: 0; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+@media (max-width: 999px) {
+    .onb { display: flex; flex-direction: column; }
+    .onb-side { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; }
+    .onb-steps { display: flex; gap: 16px; margin: 0; order: 3; width: 100%; }
+    .onb-steps li + li::before { display: none; }
+    .onb-restart button { margin: 0; }
+    .onb-main { margin: 0 auto; padding: 24px 20px 48px; }
+}
+
+/* ---------- Alignment ---------- */
+a.btn-primary, a.btn-ghost { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.empty-card svg { display: block; margin: 0 auto; }
+.pager-btn, .report-date { height: 36px; }
+.pager-btn { width: 36px; }
+.avatar-form.profile-photo { margin-bottom: 20px; }
+
+/* The header and the page below it share the same side edges. */
+@media (min-width: 1101px) { .topbar { padding: 0 32px; } }
+@media (min-width: 768px) and (max-width: 1100px) { .topbar { padding: 0 24px; } }
+@media (max-width: 767px) { .topbar { padding-inline: 12px; } }
+/* The sidebar's top line meets the header's. */
+@media (min-width: 1024px) { .sidebar-workspace { box-sizing: border-box; height: var(--topbar-h); padding-block: 0; } }
+
+/* This sat in the page flow, hidden behind the fixed header, leaving a gap. */
+.gate-notice {
+    position: fixed;
+    bottom: 16px;
+    left: 50%;
+    z-index: 60;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    border: 1px solid var(--field-line);
+    border-radius: 10px;
+    transform: translateX(-50%);
+}
+@media (max-width: 767px) { .gate-notice { bottom: calc(76px + env(safe-area-inset-bottom)); } }
+.nexus-create .input, .nexus-create .nexus-purpose { box-sizing: border-box; height: 36px; }
+/* Room under the page so the unlock notice never hides the last row. */
+body:has(.gate-notice) .content { padding-bottom: 96px; }
+@media (max-width: 767px) {
+    /* Leave the floating add button uncovered. */
+    .gate-notice { left: 12px; right: 84px; width: auto; max-width: none; transform: none; }
+    body:has(.gate-notice) .content { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+    .notice-banner { position: relative; padding-right: 44px; }
+    .notice-close { position: absolute; top: 8px; right: 10px; }
+    .inline-form, .inline-form.nexus-create { align-items: stretch; gap: 8px; }
+    .inline-form .btn-small, .nexus-create button { width: 100%; height: 40px; margin-top: 0; }
+    .nexus-create .nexus-purpose { width: 100%; height: 40px; }
+}
+.task-table-head > :nth-child(2) { padding-left: 15px; }

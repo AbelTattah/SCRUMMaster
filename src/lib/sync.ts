@@ -13,7 +13,7 @@ import { loadTeamTodosSync, loadTodosSync, pushTodos, type PushOp } from "@/app/
 import { loadSprintsSync, createSprintAction, updateSprintStatusAction, assignTodoToSprintAction } from "@/app/actions/sprints";
 import { toast } from "@/components/Toaster";
 import { flushUploads } from "@/lib/attachments";
-import { decryptField, encryptField, isEncrypted, UNREADABLE } from "@/lib/crypto";
+import { decryptField, encryptField, isEncrypted, keepUnreadable, UNREADABLE } from "@/lib/crypto";
 import {
   allTodos,
   clearOps,
@@ -27,7 +27,7 @@ import {
   setMeta,
   type LocalTodo,
 } from "@/lib/localdb";
-import { contentKey, contentKeyWhenReady, grantPendingMembers, keys, UNLOCK_EVENT } from "@/lib/keys";
+import { contentKey, contentKeyWhenReady, grantPendingMembers, keys, previousKeys, UNLOCK_EVENT } from "@/lib/keys";
 import { asPriority, isDateKey, parseDetails, serializeDetails } from "@/lib/taskModel";
 import type { TeamTodo, Sprint } from "@/lib/types";
 
@@ -144,10 +144,50 @@ export async function decryptText(value: string | null | undefined): Promise<str
 
   if (session.orgKey) {
     // Written while the account was personal (or before a grant arrived).
-    return decryptField(session.dek, value);
+    const personal = await decryptField(session.dek, value);
+
+    if (personal !== UNREADABLE) {
+      return personal;
+    }
+  }
+
+  // Written before a "start over", with keys the user opened again.
+  for (const key of previousKeys()) {
+    const older = await decryptField(key, value);
+
+    if (older !== UNREADABLE) {
+      return older;
+    }
   }
 
   return UNREADABLE;
+}
+
+/** Plaintext of a field only an older key can read (null otherwise). */
+async function readableOnlyWithPrevious(value: string | null | undefined): Promise<string | null> {
+  const older = previousKeys();
+
+  if (!value || !isEncrypted(value) || older.length === 0) {
+    return null;
+  }
+
+  const session = keys();
+
+  for (const key of [session?.orgKey, session?.dek]) {
+    if (key && (await decryptField(key, value)) !== UNREADABLE) {
+      return null;
+    }
+  }
+
+  for (const key of older) {
+    const plain = await decryptField(key, value);
+
+    if (plain !== UNREADABLE) {
+      return plain;
+    }
+  }
+
+  return null;
 }
 
 /** The mirror, decrypted — what every list renders. */
@@ -311,7 +351,7 @@ export async function createTodoLocal(draft: {
 
   if (!key && !isGuest) {
     window.dispatchEvent(new CustomEvent(UNLOCK_EVENT));
-    return { error: "Unlock your tasks, then press Enter again." };
+    return { error: "Your tasks are still opening. Press Enter again in a moment." };
   }
 
   const id = crypto.randomUUID();
@@ -478,7 +518,8 @@ export async function saveTodoLocal(
     return { error: "That todo no longer exists." };
   }
 
-  const storedTitle = isGuest ? title : await encryptField(key!, title);
+  const storedTitle =
+    keepUnreadable(title, existing.title) ?? (isGuest ? title : await encryptField(key!, title));
 
   await applyUpsert(
     id,
@@ -524,7 +565,7 @@ export async function setBlockerLocal(id: string, blocker: string): Promise<Inli
   }
 
   const storedBlocker =
-    !note ? null : isGuest ? note : await encryptField(key!, note);
+    keepUnreadable(note, existing.blocker) ?? (!note ? null : isGuest ? note : await encryptField(key!, note));
 
   await applyUpsert(id, {
     title: existing.title,
@@ -607,6 +648,14 @@ export async function patchTodoLocal(
 
     if (value === undefined) {
       if (patch[field] === null && field !== "title") next[field] = null;
+      continue;
+    }
+
+    const kept = keepUnreadable(value, existing[field]);
+
+    if (kept) {
+      if (field === "title") next.title = kept;
+      else next[field] = kept;
       continue;
     }
 
@@ -825,7 +874,7 @@ export async function createSprintLocal(name: string, goal: string | null, start
         if (remote === "upgrade") {
           await localdb.sprints.delete(local.id);
           notify();
-          toast("Sprints need the Team plan. See the Billing page.");
+          toast("Sprints need the Team plan.");
         } else if (remote && remote.id && remote.id !== local.id) {
           // Reconcile to the server-assigned id when it differs.
           await localdb.sprints.delete(local.id);
@@ -934,7 +983,16 @@ export async function migrateLegacyRows(): Promise<number> {
 
     const detailsIsClear = !row.details || isEncrypted(row.details);
 
-    if (titleIsEncrypted && blockerIsClear && detailsIsClear) {
+    // Text only a key from before a "start over" can read moves to the
+    // current key, so every device (and teammate) can read it again.
+    const [olderTitle, olderBlocker, olderDetails] = await Promise.all([
+      readableOnlyWithPrevious(row.title),
+      readableOnlyWithPrevious(row.blocker),
+      readableOnlyWithPrevious(row.details),
+    ]);
+    const hasOlder = olderTitle !== null || olderBlocker !== null || olderDetails !== null;
+
+    if (titleIsEncrypted && blockerIsClear && detailsIsClear && !hasOlder) {
       continue;
     }
 
@@ -942,14 +1000,20 @@ export async function migrateLegacyRows(): Promise<number> {
 
     if (!titleIsEncrypted) {
       next.title = await encryptField(key, row.title);
+    } else if (olderTitle !== null) {
+      next.title = await encryptField(key, olderTitle);
     }
 
     if (row.blocker && !isEncrypted(row.blocker)) {
       next.blocker = await encryptField(key, row.blocker);
+    } else if (olderBlocker !== null) {
+      next.blocker = await encryptField(key, olderBlocker);
     }
 
     if (row.details && !isEncrypted(row.details)) {
       next.details = await encryptField(key, row.details);
+    } else if (olderDetails !== null) {
+      next.details = await encryptField(key, olderDetails);
     }
 
     next.dirty = 1;
@@ -1137,15 +1201,14 @@ export function startSync(): void {
     void flush();
   }, 20_000);
 
-  // Passive organization-key grants: while the owner's app stays open, a
-  // member who signs up receives their grant within a minute — their
-  // waiting screen re-checks on its own and enters the app. Password logins
-  // grant immediately, and the team page's Activate button is the on-demand
-  // path, so no member stays behind the "organization key" barrier.
+  // Passive organization-key grants: while any teammate's app is open (one
+  // that holds the organization key), a member who joins receives their
+  // grant within a minute — their app re-checks on its own and opens their
+  // tasks. The team page's Activate button is the on-demand path.
   let granting = false;
 
   window.setInterval(() => {
-    if (granting || !viewer?.isOwner) {
+    if (granting || !viewer?.inOrg) {
       return;
     }
 

@@ -63,10 +63,16 @@ export default function PrivacyPage() {
                 (or Google OAuth identity), avatar, theme and notification preferences.
               </li>
               <li>
-                <strong>Task data:</strong> titles and blockers are end-to-end
-                encrypted in your browser before transmission. We store ciphertext
-                only and cannot read them. We also store non-sensitive metadata
-                (timestamps, completion state, assignee, organisation membership).
+                <strong>Task data:</strong> titles, blockers, notes and attachments
+                are end-to-end encrypted (AES-256-GCM) on your devices before
+                transmission. We store ciphertext only and cannot read it. The keys
+                stay on your devices; we hold only copies locked by your passkeys,
+                your recovery key or one of your devices, which we cannot open, plus
+                your public key so teammates can share an organisation&rsquo;s key
+                with you. Because we cannot open your keys, we cannot recover your
+                tasks if you lose every device, passkey and recovery key. We also
+                store non-sensitive metadata (timestamps, completion state,
+                assignee, organisation membership).
               </li>
               <li>
                 <strong>Organisation data:</strong> organisation name, member list,
@@ -224,7 +230,7 @@ export default function PrivacyPage() {
           <img src="/logo-wordmark.png" alt="Scrum Master" className="h-6 w-auto dark:hidden" />
           <img src="/logo-wordmark-white.png" alt="Scrum Master" className="h-6 w-auto hidden dark:block" />
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            &copy; Scrum Master. Built for teams that ship.
+            &copy; {new Date().getFullYear()} Tattah Technologies. Built for teams that ship.
           </p>
           <div className="flex items-center gap-4 text-xs text-neutral-500 dark:text-neutral-400">
             <Link href="/privacy" className="transition-colors hover:text-neutral-900 dark:hover:text-white">

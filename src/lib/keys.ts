@@ -1,19 +1,24 @@
 /**
- * Session key lifecycle: provision, unlock, restore-from-device, and the
- * organization key handshake.
+ * Session key lifecycle — end-to-end encrypted.
  *
- * The unlocked key package lives in memory and in IndexedDB (this device's
- * copy — wiping it on sign-out is what keeps the account private on a shared
- * machine). Password and recovery unlocks re-derive from the wrapped blobs
- * stored server-side; the server only ever sees ciphertext.
+ * Each account has a key package { DEK, identity private key } that only
+ * exists unencrypted on the user's own devices: in memory, and in IndexedDB
+ * for silent, offline starts (wiped on sign-out). The server keeps copies it
+ * cannot open (actions/keyring.ts):
+ *
+ *   • locked by a passkey (WebAuthn PRF secret) — opens on a new device with
+ *     one Face ID / fingerprint / Windows Hello prompt;
+ *   • sealed to a new device's public key when a signed-in device approves it;
+ *   • locked by a recovery key the user saved;
+ *   • (accounts from before passkeys) locked by their old password.
+ *
+ * Organization tasks use one organization key, granted to each member locked
+ * to their public key. Any member who holds it grants newcomers.
  */
 import {
-  createAccountMaterial,
   createOrgKey,
   deriveBackupCodeKek,
-  deriveKek,
-  deriveRecoveryKek,
-  b64ToBytes,
+  bytesToB64,
   decryptJson,
   encryptJson,
   grantOrgKey,
@@ -30,15 +35,45 @@ import {
   type AccountMaterial,
   type KeyPackage,
 } from "@/lib/crypto";
-import { getMeta, setMeta, deleteMeta } from "@/lib/localdb";
 import {
-  getCryptoMaterial,
-  listKeyGrantsNeeded,
-  grantOrgKeyToMember,
-  provisionPassword,
-  saveCryptoMaterial,
-  type CryptoMaterial,
-} from "@/app/actions/crypto";
+  approvalCode,
+  createKeyPackage,
+  lockWithSecret,
+  newDeviceKeyPair,
+  newRecoveryKey,
+  openPackage,
+  openSealedPackage,
+  parseRecoveryKey,
+  publicKeyOf,
+  sealPackage,
+  unlockWithSecret,
+} from "@/lib/keyPackage";
+import { getMeta, setMeta, deleteMeta } from "@/lib/localdb";
+import { createPasskeyWrap, deviceLabel, openWithPasskey } from "@/lib/passkeys";
+import { getCryptoMaterial, type CryptoMaterial } from "@/app/actions/crypto";
+import {
+  addKeyWrap,
+  addOrgKeyGrant,
+  approveKeyRequest,
+  claimIdentity,
+  createKeyRequest,
+  deleteKeyRequest,
+  getKeyring,
+  getOrgKeyState,
+  listMembersNeedingOrgKey,
+  publishIdentity,
+  readKeyRequest,
+  resetIdentity,
+  savePasswordCopy,
+  savePreviousKeys,
+  type KeyRequest,
+  type Keyring,
+  type KeyWrap,
+  type OrgKeyState,
+} from "@/app/actions/keyring";
+
+export { approvalCode };
+export type { Keyring, KeyRequest, KeyWrap };
 
 export interface UnlockedSession {
   salt: string;
@@ -46,18 +81,33 @@ export interface UnlockedSession {
   pkg: KeyPackage;
   dek: CryptoKey;
   priv: CryptoKey;
-  /** Present for organization members (owner mints, members receive grants). */
+  /** Present for organization members. */
   orgKey?: CryptoKey;
 }
 
 export interface OrgContext {
   isOwner: boolean;
   inOrg: boolean;
+  /** Lets this device keep its copy of the organization key for offline use. */
+  orgId?: string | null;
+  /** The signed-in account: this device's key copy is tagged with it. */
+  userId?: string;
 }
 
 export type UnlockResult = { error: string | null; waiting?: boolean };
 
 let session: UnlockedSession | null = null;
+
+/**
+ * Content keys from before a "start over" that the user opened again (old
+ * password, backup code, old recovery key or passkey). Only used to read
+ * old tasks — and to re-encrypt them under the current key.
+ */
+let previous: CryptoKey[] = [];
+
+export function previousKeys(): CryptoKey[] {
+  return previous;
+}
 
 /** Asks the shell to show the unlock dialog. */
 export const UNLOCK_EVENT = "Scrum Master:unlock";
@@ -103,11 +153,7 @@ export function contentKey(): CryptoKey | null {
 }
 
 export function isUnlocked(): boolean {
-  if (!session) {
-    return false;
-  }
-
-  return true;
+  return session !== null;
 }
 
 /* ------------------------------------------------- account switch snapshots */
@@ -132,6 +178,7 @@ export async function snapshotAccountKeys(): Promise<AccountKeySnapshot> {
  */
 export async function activateAccountKeys(snapshot: AccountKeySnapshot): Promise<void> {
   session = null;
+  previous = [];
   materialCache = null;
 
   if (snapshot.keys) {
@@ -147,24 +194,25 @@ export async function activateAccountKeys(snapshot: AccountKeySnapshot): Promise
   }
 }
 
-function requireKeys(): UnlockedSession {
-  if (!session) {
-    throw new Error("The app is locked.");
-  }
-
-  return session;
-}
-
 /* --------------------------------------------------------- device store */
 
 interface StoredKeys {
   salt: string;
   pub: string;
   pkg: KeyPackage;
+  /** Whose keys these are (absent on copies saved by older builds). */
+  userId?: string;
 }
 
-async function storeKeys(material: Pick<AccountMaterial, "salt" | "pub" | "pkg">): Promise<void> {
-  await setMeta("keys", { salt: material.salt, pub: material.pub, pkg: material.pkg });
+const ORG_KEY_CACHE = "org_key";
+const ORG_SELF_GRANTED = "org_self_granted";
+const IDENTITY_PUBLISHED = "identity_published";
+
+async function storeKeys(
+  material: Pick<AccountMaterial, "salt" | "pub" | "pkg">,
+  userId?: string,
+): Promise<void> {
+  await setMeta("keys", { salt: material.salt, pub: material.pub, pkg: material.pkg, userId });
 }
 
 async function readStoredKeys(): Promise<StoredKeys | null> {
@@ -174,8 +222,10 @@ async function readStoredKeys(): Promise<StoredKeys | null> {
 /** Forget the unlocked keys (used on sign-out; the full wipe clears more). */
 export function clearKeys(): void {
   session = null;
+  previous = [];
   materialCache = null;
   void deleteMeta("keys");
+  void deleteMeta(ORG_KEY_CACHE);
 }
 
 /* ------------------------------------------------------------- material */
@@ -187,13 +237,9 @@ export interface MaterialFetch {
 }
 
 /**
- * The user's wrapped key material: fetched from the server when possible,
- * cached in IndexedDB so a device can still unlock (and decrypt) offline.
- * The source matters — callers must never treat "unreachable" as "absent".
- *
- * On the "server" source the material object is returned even without a
- * salt (it still carries `has_password`, which decides whether provisioning
- * has to set the auth password too).
+ * The account's key metadata (public key, salt, password-era wraps): fetched
+ * from the server when possible, cached in IndexedDB for offline starts. The
+ * source matters — callers must never treat "unreachable" as "absent".
  */
 export async function fetchMaterial(): Promise<MaterialFetch> {
   try {
@@ -229,13 +275,134 @@ async function cachedMaterial(): Promise<CryptoMaterial | null> {
   return materialCache;
 }
 
-/* -------------------------------------------------------- org handshake */
+/** Everything a new device needs to open the keys (all of it locked). */
+export async function loadKeyring(): Promise<Keyring> {
+  try {
+    return await getKeyring();
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+/* ------------------------------------------------------ organization key */
+
+async function rawKey(key: CryptoKey): Promise<string> {
+  return bytesToB64(new Uint8Array(await crypto.subtle.exportKey("raw", key)));
+}
+
+/** This device's own ways in: an older wrap or grant, or the cached copy. */
+async function openLocalOrgKey(mat: CryptoMaterial | null, ctx: OrgContext): Promise<CryptoKey | null> {
+  if (!session) {
+    return null;
+  }
+
+  try {
+    if (ctx.isOwner && mat?.org_wrapped) {
+      return await openOrgKey(session.dek, mat.org_wrapped);
+    }
+
+    if (!ctx.isOwner && mat?.org_grant) {
+      return await openOrgGrant(session.priv, mat.org_grant);
+    }
+  } catch {
+    // A wrap or grant from older keys — try the other ways in.
+  }
+
+  const cached = await getMeta<{ orgId: string; key: string }>(ORG_KEY_CACHE);
+
+  if (ctx.orgId && cached?.orgId === ctx.orgId) {
+    try {
+      return await importDek(cached.key);
+    } catch {
+      // fall through
+    }
+  }
+
+  return null;
+}
 
 /**
- * Make sure the session can read the organization's tasks:
- *   • owner — open their wrapped org key, or mint one the first time;
- *   • member — open the owner's grant, or ask for one (→ waiting state).
+ * With the organization key open: keep a device copy, make sure the owner's
+ * own grant is stored (how the key survives a lost device), and hand it to
+ * any teammate still waiting.
  */
+async function afterOrgKey(key: CryptoKey, ctx: OrgContext): Promise<void> {
+  if (!session || !ctx.orgId) {
+    return;
+  }
+
+  try {
+    await setMeta(ORG_KEY_CACHE, { orgId: ctx.orgId, key: await rawKey(key) });
+
+    const marker = `${ctx.orgId}:${session.pub}`;
+
+    if (ctx.isOwner && ctx.userId && (await getMeta<string>(ORG_SELF_GRANTED)) !== marker) {
+      const grant = await grantOrgKey(session.pub, key);
+      const { error } = await addOrgKeyGrant({ userId: ctx.userId, grant });
+
+      if (!error) {
+        await setMeta(ORG_SELF_GRANTED, marker);
+      }
+    }
+  } catch {
+    // offline — the next unlock tries again
+  }
+
+  void grantPendingMembers();
+}
+
+/**
+ * The owner's first organization key, stored as the owner's own grant. The
+ * grant table's primary key lets only one of the owner's devices win a race;
+ * the others adopt the stored key — so there is never a second key that
+ * would orphan tasks encrypted under the first.
+ */
+async function mintOrgKey(ctx: OrgContext): Promise<{ key?: CryptoKey; error?: string; waiting?: boolean }> {
+  const current = session;
+
+  if (!current || !ctx.userId) {
+    return { error: "The app is locked." };
+  }
+
+  // A password-era organization key (wrapped with the owner's DEK).
+  const fresh = await fetchMaterial();
+
+  if (fresh.material?.org_wrapped) {
+    try {
+      return { key: await openOrgKey(current.dek, fresh.material.org_wrapped) };
+    } catch {
+      // Wrapped with keys this owner no longer has (they started over): the
+      // key lives on with teammates, and one of them grants it back.
+      return { waiting: true };
+    }
+  }
+
+  if (fresh.source !== "server") {
+    return { error: "You are offline - reconnect to set up the organization key." };
+  }
+
+  try {
+    const { key } = await createOrgKey(current.dek);
+    const saved = await addOrgKeyGrant({ userId: ctx.userId, grant: await grantOrgKey(current.pub, key) });
+
+    if (saved.error) {
+      return { error: saved.error };
+    }
+
+    const state = await getOrgKeyState();
+
+    if (state.status !== "ok" || !state.myGrant) {
+      return { error: "The organization key could not be saved." };
+    }
+
+    await setMeta(ORG_SELF_GRANTED, `${ctx.orgId}:${current.pub}`);
+    return { key: await openOrgGrant(current.priv, state.myGrant) };
+  } catch {
+    return { error: "You are offline - reconnect to set up the organization key." };
+  }
+}
+
+/** Make sure the session can read the organization's tasks. */
 async function resolveOrgKey(
   mat: CryptoMaterial | null,
   ctx: OrgContext,
@@ -244,93 +411,79 @@ async function resolveOrgKey(
     return {};
   }
 
-  if (ctx.isOwner) {
-    if (mat?.org_wrapped) {
-      try {
-        return { key: await openOrgKey(session.dek, mat.org_wrapped) };
-      } catch {
-        // The stored key would not open with this device's key. Never mint a
-        // replacement here: a new key would orphan every task encrypted under
-        // the stored one. Fall through to a fresh server read, then report.
-      }
-    }
+  let local = await openLocalOrgKey(mat, ctx);
 
-    // Stale-cache guard: the cached material may predate a wrap the server
-    // already has (a re-mint would orphan all organization tasks), so ask the
-    // server before ever minting.
+  if (!local) {
+    // The device's cached account data may predate the copy that opens it
+    // (a password-era grant, say): check the account before waiting.
     const fresh = await fetchMaterial();
-    const stored = fresh.material?.org_wrapped;
 
-    if (stored) {
-      try {
-        return { key: await openOrgKey(session.dek, stored) };
-      } catch {
-        return { error: "The organization key on file could not be opened." };
-      }
-    }
-
-    // Truly absent on the server: mint once. saveCryptoMaterial refuses to
-    // overwrite an existing wrap, and the session adopts whatever the server
-    // actually kept - racing unlocks always converge on one key.
-    const { wrapped } = await createOrgKey(session.dek);
-
-    try {
-      const saved = await saveCryptoMaterial({ org_wrapped: wrapped });
-
-      if (saved.error) {
-        return { error: saved.error };
-      }
-    } catch {
-      return { error: "You are offline - reconnect to set up the organization key." };
-    }
-
-    const final = await fetchMaterial();
-    const useWrap = final.material?.org_wrapped;
-
-    if (!useWrap) {
-      return { error: "The organization key could not be saved." };
-    }
-
-    try {
-      return { key: await openOrgKey(session.dek, useWrap) };
-    } catch {
-      return { error: "The organization key could not be opened." };
+    if (fresh.source === "server" && fresh.material) {
+      local = await openLocalOrgKey(fresh.material, ctx);
     }
   }
 
-  // Member.
-  if (mat?.org_grant && session) {
+  if (local) {
+    void afterOrgKey(local, ctx);
+    return { key: local };
+  }
+
+  let state: OrgKeyState;
+
+  try {
+    state = await getOrgKeyState();
+  } catch {
+    state = { status: "unavailable" };
+  }
+
+  if (state.status === "ok" && state.myGrant) {
     try {
-      return { key: await openOrgGrant(session.priv, mat.org_grant) };
+      const key = await openOrgGrant(session.priv, state.myGrant);
+      void afterOrgKey(key, ctx);
+      return { key };
     } catch {
-      // A stale grant (identity rotated) — the owner re-issues one; below.
+      // A grant for older keys — a teammate grants again.
     }
   }
 
-  // No metadata writes from the member side: the owner's grant pass keys off
-  // "has a public key, no grant" anyway, and a read-merge-write here could
-  // race an incoming grant and wipe it (the waiting screen re-appearing
-  // after it had already gone away). Just keep waiting — the owner's
-  // session or the team page's Activate button delivers the grant, and the
-  // retry loop above picks it up.
-  return { waiting: true };
+  if (!ctx.isOwner) {
+    return { waiting: true };
+  }
+
+  // The key exists with teammates (say, after the owner started over): one of
+  // them grants it back. Never mint a second key next to it.
+  if (state.status === "ok" && state.anyGrant) {
+    return { waiting: true };
+  }
+
+  const minted = await mintOrgKey(ctx);
+
+  if (minted.key) {
+    void afterOrgKey(minted.key, ctx);
+  }
+
+  return minted;
 }
 
-/** The owner's background pass: hand the org key to anyone still waiting. */
-export async function grantPendingMembers(): Promise<number> {
-  const mat = session ? (await fetchMaterial()).material : null;
+let granting = false;
 
-  if (!mat?.org_wrapped || !session?.orgKey) {
+/** Any member holding the organization key grants it to teammates still waiting. */
+export async function grantPendingMembers(): Promise<number> {
+  const current = session;
+
+  if (!current?.orgKey || granting) {
     return 0;
   }
 
+  granting = true;
+
   try {
-    const needed = await listKeyGrantsNeeded();
+    const needed = await listMembersNeedingOrgKey();
     let granted = 0;
 
     for (const member of needed) {
-      const grant = await grantOrgKey(member.pub, session.orgKey);
-      const { error } = await grantOrgKeyToMember(member.id, grant);
+      const grant = await grantOrgKey(member.pub, current.orgKey);
+      const { error } = await addOrgKeyGrant({ userId: member.id, grant });
 
       if (!error) {
         granted += 1;
@@ -339,30 +492,41 @@ export async function grantPendingMembers(): Promise<number> {
 
     return granted;
   } catch {
-    return 0; // offline or signed out — try again next session
+    return 0; // offline or signed out — try again later
+  } finally {
+    granting = false;
+  }
+}
+
+/** Grant the organization key to one teammate right away (team page). */
+export async function grantMember(memberId: string, pub: string): Promise<{ error: string | null }> {
+  if (!session?.orgKey) {
+    return { error: "Open your tasks on this device first." };
+  }
+
+  try {
+    return await addOrgKeyGrant({ userId: memberId, grant: await grantOrgKey(pub, session.orgKey) });
+  } catch {
+    return { error: "Could not share the key. Try again." };
   }
 }
 
 /* ------------------------------------------------------------- unlocking */
 
 async function finishUnlock(
-  opened: { pkg: KeyPackage; keys: { dek: CryptoKey; priv: CryptoKey } },
+  pkg: KeyPackage,
   salt: string,
   pub: string,
   mat: CryptoMaterial | null,
   ctx: OrgContext,
 ): Promise<UnlockResult> {
-  session = {
-    salt,
-    pub,
-    pkg: opened.pkg,
-    dek: opened.keys.dek,
-    priv: opened.keys.priv,
-  };
+  const opened = await openPackage(pkg);
+
+  session = { salt, pub, pkg, dek: opened.dek, priv: opened.priv };
 
   // Persist before the org handshake: the device keeps the package even if
-  // the grant has not arrived yet (the waiting screen re-checks for it).
-  await storeKeys({ salt, pub, pkg: opened.pkg });
+  // the organization key has not been granted yet.
+  await storeKeys({ salt, pub, pkg }, ctx.userId);
 
   const org = await resolveOrgKey(mat, ctx);
 
@@ -384,18 +548,140 @@ async function finishUnlock(
       : { error: "Could not open the organization key." };
   }
 
-  if (ctx.isOwner && session.orgKey) {
-    void grantPendingMembers();
-  }
-
+  void loadPreviousKeys();
   return { error: null };
 }
 
-/** Unlock with the account password (fetches the wrapped blobs). */
-export async function unlockWithPassword(
-  password: string,
-  ctx: OrgContext,
-): Promise<UnlockResult> {
+/** Open the recovered older content keys (if any) with the current DEK. */
+async function loadPreviousKeys(): Promise<void> {
+  const current = session;
+
+  if (!current) {
+    return;
+  }
+
+  const blob = (await fetchMaterial()).material?.previous;
+
+  if (!blob || session !== current) {
+    return;
+  }
+
+  try {
+    const stored = await decryptJson<{ v: 1; keys: string[] }>(current.dek, blob);
+    previous = await Promise.all(stored.keys.map((raw) => importDek(raw)));
+    void import("@/lib/sync").then((sync) => sync.migrateLegacyRows()).catch(() => undefined);
+  } catch {
+    // Locked with keys from before another start-over — nothing to read.
+  }
+}
+
+/** Open a package that came from the account's locked copies. */
+async function openFromAccount(pkg: KeyPackage, keyring: Keyring, ctx: OrgContext): Promise<UnlockResult> {
+  if (keyring.status !== "ok" || !keyring.pub) {
+    return { error: "Could not reach your account. Check your connection." };
+  }
+
+  if ((await publicKeyOf(pkg.priv)) !== keyring.pub) {
+    return { error: "Those keys belong to an older setup of this account." };
+  }
+
+  return finishUnlock(pkg, keyring.salt ?? "", keyring.pub, (await fetchMaterial()).material, ctx);
+}
+
+/**
+ * A brand-new account: create its keys on this device. `exists` means
+ * another device created them first — this one has to be approved instead.
+ */
+export async function createAccountKeys(ctx: OrgContext): Promise<UnlockResult & { exists?: boolean }> {
+  const created = await createKeyPackage();
+  let claimed: Awaited<ReturnType<typeof claimIdentity>>;
+
+  try {
+    claimed = await claimIdentity({ pub: created.pub, salt: created.salt });
+  } catch {
+    return { error: "Could not reach the server. Check your connection." };
+  }
+
+  if (claimed.error) {
+    return { error: claimed.error, exists: claimed.exists };
+  }
+
+  await setMeta(IDENTITY_PUBLISHED, created.pub);
+
+  return finishUnlock(created.pkg, created.salt, created.pub, (await fetchMaterial()).material, ctx);
+}
+
+/**
+ * Password-era accounts: publish the public key so teammates can grant to it
+ * — also while still waiting for the organization key (no open session then,
+ * so the device copy supplies it).
+ */
+export async function publishDeviceIdentity(): Promise<void> {
+  const pub = session?.pub ?? (await readStoredKeys())?.pub;
+
+  if (!pub || (await getMeta<string>(IDENTITY_PUBLISHED)) === pub) {
+    return;
+  }
+
+  try {
+    const { error } = await publishIdentity(pub);
+
+    if (!error) {
+      await setMeta(IDENTITY_PUBLISHED, pub);
+    }
+  } catch {
+    // offline — next start
+  }
+}
+
+/** One passkey prompt. Throws PasskeyError with a message for the user. */
+export async function unlockWithPasskey(keyring: Keyring, ctx: OrgContext): Promise<UnlockResult> {
+  if (keyring.status !== "ok") {
+    return { error: "Could not reach your account. Check your connection." };
+  }
+
+  const pkg = await openWithPasskey(keyring.wraps.filter((wrap) => wrap.kind === "passkey"));
+
+  return openFromAccount(pkg, keyring, ctx);
+}
+
+/** A recovery key, or a backup code / recovery phrase from before passkeys. */
+export async function unlockWithRecovery(input: string, keyring: Keyring, ctx: OrgContext): Promise<UnlockResult> {
+  if (keyring.status !== "ok") {
+    return { error: "Could not reach your account. Check your connection." };
+  }
+
+  const secret = parseRecoveryKey(input);
+
+  if (secret) {
+    for (const wrap of keyring.wraps.filter((candidate) => candidate.kind === "recovery")) {
+      try {
+        return await openFromAccount(await unlockWithSecret(secret, "recovery", wrap.wrapped), keyring, ctx);
+      } catch {
+        // try the next one
+      }
+    }
+
+    if (!keyring.recovery) {
+      return { error: "That recovery key doesn't match this account." };
+    }
+    // Fall through: it may be a password-era backup code after all.
+  }
+
+  if (keyring.recovery && keyring.salt) {
+    try {
+      const opened = await openWithRecoveryCode(input, { salt: keyring.salt, recovery: keyring.recovery });
+      return await openFromAccount(opened.pkg, keyring, ctx);
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "That code doesn't match this account." };
+    }
+  }
+
+  return { error: "Enter your recovery key — eight groups of four characters." };
+}
+
+/** Password-era accounts: unlock with the old password (fetches the wrapped package). */
+export async function unlockWithPassword(password: string, ctx: OrgContext): Promise<UnlockResult> {
   const fetched = await fetchMaterial();
 
   if (fetched.source === "none") {
@@ -405,106 +691,210 @@ export async function unlockWithPassword(
   const mat = fetched.material;
 
   if (!mat?.salt || !mat.wrapped) {
-    return { error: "This account has no encryption keys yet." };
+    return { error: "This account has no password-locked keys." };
   }
 
-  let opened: { pkg: KeyPackage; keys: { dek: CryptoKey; priv: CryptoKey } };
+  let opened: { pkg: KeyPackage };
 
   try {
     opened = await openAccountMaterial(password, { salt: mat.salt, wrapped: mat.wrapped });
   } catch {
-    return { error: "That password could not unlock this account." };
+    return { error: "That password could not unlock your tasks." };
   }
 
-  return finishUnlock(opened, mat.salt, mat.pub ?? "", mat, ctx);
+  return finishUnlock(opened.pkg, mat.salt, mat.pub ?? "", mat, ctx);
 }
 
+/* -------------------------------------------------------- device approval */
+
+export interface ApprovalRequest {
+  /** Shown on this device; the approving device must show the same digits. */
+  code: string;
+  result: Promise<UnlockResult>;
+  cancel: () => void;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /**
- * Sign-in path for an account created before encryption existed: build the
- * key package from the password they just used and save it. Their old
- * plaintext todos keep working (values without the envelope pass through).
- *
- * Only runs when the server confirms the account has no material — a network
- * hiccup must never be mistaken for "no keys" and overwrite the wrapped blob.
+ * Ask a signed-in device for the keys. The answer is sealed to a key pair
+ * that only exists in this tab, so the server cannot open it.
  */
-export async function provisionAndUnlock(
-  password: string,
+export async function requestDeviceApproval(
+  keyring: Keyring,
   ctx: OrgContext,
-): Promise<UnlockResult> {
-  const fetched = await fetchMaterial();
+): Promise<ApprovalRequest | { error: string }> {
+  const device = await newDeviceKeyPair();
+  let created: Awaited<ReturnType<typeof createKeyRequest>>;
 
-  if (fetched.source !== "server") {
-    return { error: "Could not reach the server to check this account." };
+  try {
+    created = await createKeyRequest({ devicePub: device.pub, label: deviceLabel() });
+  } catch {
+    return { error: "Could not reach the server. Check your connection." };
   }
 
-  if (fetched.material?.salt) {
-    // Keys appeared in the meantime — normal unlock instead.
-    return unlockWithPassword(password, ctx);
+  const id = created.id;
+
+  if (!id) {
+    return { error: created.error ?? "Could not start the approval." };
   }
 
-  const material = await createAccountMaterial(password);
-  const input = {
-    password,
-    confirm: password,
-    salt: material.salt,
-    wrapped: material.wrapped,
-    pub: material.pub,
+  let cancelled = false;
+
+  const result = (async (): Promise<UnlockResult> => {
+    while (!cancelled) {
+      await sleep(3000);
+
+      if (cancelled) {
+        break;
+      }
+
+      const state = await readKeyRequest(id).catch(() => ({ status: "pending" as const, sealed: undefined }));
+
+      if (state.status === "gone") {
+        return { error: "The request expired. Start again." };
+      }
+
+      if (state.status === "approved" && state.sealed) {
+        void deleteKeyRequest(id);
+
+        try {
+          return await openFromAccount(await openSealedPackage(device.priv, state.sealed), keyring, ctx);
+        } catch {
+          return { error: "The approval could not be opened. Try again." };
+        }
+      }
+    }
+
+    void deleteKeyRequest(id);
+    return { error: null };
+  })();
+
+  return {
+    code: await approvalCode(device.pub),
+    result,
+    cancel: () => {
+      cancelled = true;
+    },
   };
-  // No password on the auth user yet (the generated-key screen): install it
-  // in the same server action as the material so both land together.
-  const saved =
-    fetched.material && !fetched.material.has_password
-      ? await provisionPassword(input)
-      : await saveCryptoMaterial({
-          salt: material.salt,
-          wrapped: material.wrapped,
-          pub: material.pub,
-        });
+}
 
-  if (saved.error) {
-    return { error: saved.error };
+/** On a signed-in device: send the keys to an approved new device. */
+export async function approveDevice(request: KeyRequest): Promise<{ error: string | null }> {
+  if (!session) {
+    return { error: "Open your tasks on this device first." };
   }
 
-  const mat = (await fetchMaterial()).material;
+  try {
+    return await approveKeyRequest(request.id, await sealPackage(request.device_pub, session.pkg));
+  } catch {
+    return { error: "Could not send the keys. Try again." };
+  }
+}
 
-  return finishUnlock(
-    { pkg: material.pkg, keys: material.keys },
-    material.salt,
-    material.pub,
-    mat,
-    ctx,
+export async function denyDevice(request: KeyRequest): Promise<void> {
+  await deleteKeyRequest(request.id).catch(() => undefined);
+}
+
+/* --------------------------------------------- passkeys and recovery key */
+
+/** Lock the open keys with a new passkey (one or two biometric prompts). */
+export async function addPasskey(
+  user: { id: string; email: string; name: string },
+  existing: KeyWrap[],
+): Promise<{ error: string | null }> {
+  const current = session;
+
+  if (!current) {
+    return { error: "Open your tasks on this device first." };
+  }
+
+  const wrap = await createPasskeyWrap(
+    current.pkg,
+    user,
+    existing.filter((item) => item.kind === "passkey" && item.credential_id).map((item) => item.credential_id!),
   );
+
+  return addKeyWrap({
+    kind: "passkey",
+    label: wrap.label,
+    credentialId: wrap.credentialId,
+    prfSalt: wrap.prfSalt,
+    wrapped: wrap.wrapped,
+    pub: current.pub,
+  });
+}
+
+/** A new recovery key (replaces any older one). Shown to the user once. */
+export async function createRecoveryKey(): Promise<{ key: string | null; error: string | null }> {
+  const current = session;
+
+  if (!current) {
+    return { key: null, error: "Open your tasks on this device first." };
+  }
+
+  const { display, secret } = newRecoveryKey();
+  const saved = await addKeyWrap({
+    kind: "recovery",
+    label: "Recovery key",
+    wrapped: await lockWithSecret(secret, "recovery", current.pkg),
+    pub: current.pub,
+  });
+
+  return saved.error ? { key: null, error: saved.error } : { key: display, error: null };
 }
 
 /**
- * Restore the keys this device already holds — no password prompt, works
- * offline. Returns false when the device has never unlocked this account.
+ * Every way into the old keys is lost: start over with new ones. Tasks
+ * encrypted under the old keys stay unreadable.
+ */
+export async function startFresh(ctx: OrgContext): Promise<UnlockResult> {
+  const created = await createKeyPackage();
+  let reset: { error: string | null };
+
+  try {
+    reset = await resetIdentity({ pub: created.pub, salt: created.salt });
+  } catch {
+    return { error: "Could not reach the server. Check your connection and try again." };
+  }
+
+  if (reset.error) {
+    return { error: reset.error };
+  }
+
+  await setMeta(IDENTITY_PUBLISHED, created.pub);
+  await deleteMeta(ORG_SELF_GRANTED);
+
+  return finishUnlock(created.pkg, created.salt, created.pub, (await fetchMaterial()).material, ctx);
+}
+
+/* --------------------------------------------------------- this device */
+
+/**
+ * Restore the keys this device already holds — no prompt, works offline.
+ * Returns false when the device has never opened this account.
  */
 export async function restoreFromDevice(ctx: OrgContext): Promise<boolean> {
   const stored = await readStoredKeys();
 
-  if (!stored) {
+  if (!stored || !(await slotBelongsHere(stored, ctx))) {
     return false;
   }
 
   try {
-    const dek = await importDek(stored.pkg.dek);
-    const priv = await importPrivateKey(stored.pkg.priv);
+    const opened = await openPackage(stored.pkg);
     const mat = await cachedMaterial();
 
-    session = {
-      salt: stored.salt,
-      pub: stored.pub,
-      pkg: stored.pkg,
-      dek,
-      priv,
-    };
+    session = { salt: stored.salt, pub: stored.pub, pkg: stored.pkg, dek: opened.dek, priv: opened.priv };
 
     const org = await resolveOrgKey(mat, ctx);
 
     if (org.error) {
+      // This device does hold the account's keys — never send the user to
+      // the "open your tasks" dialog (and its start-over) over a team-key
+      // hiccup. The gate shows the problem with Try again.
       session = null;
-      return false;
+      throw new DeviceKeysError(org.error);
     }
 
     if (org.key) {
@@ -520,27 +910,27 @@ export async function restoreFromDevice(ctx: OrgContext): Promise<boolean> {
         throw new Error("WAITING");
       }
 
-      return false;
+      throw new DeviceKeysError("Could not open your team's key. Try again.");
     }
 
-    // No instant grant on restore: the throttled sync interval (and the team
-    // page's Activate button) handle new members, which also keeps the
-    // button's state deterministic on page load.
-
+    void loadPreviousKeys();
     return true;
   } catch (error) {
     session = null;
 
-    if (error instanceof Error && error.message === "WAITING") {
-      throw error; // the gate renders its waiting screen
+    if (error instanceof DeviceKeysError || (error instanceof Error && error.message === "WAITING")) {
+      throw error; // the gate renders its notice
     }
 
     return false;
   }
 }
 
-/** Waiting screen: refetch material in case the owner's grant has landed. */
-export async function retryGrant(ctx: OrgContext): Promise<UnlockResult> {
+/** The device holds this account's keys, but something else failed. */
+export class DeviceKeysError extends Error {}
+
+/** Waiting for the organization key: try again with this device's keys. */
+export async function retryOrgKey(ctx: OrgContext): Promise<UnlockResult> {
   const stored = await readStoredKeys();
 
   if (!stored) {
@@ -548,105 +938,230 @@ export async function retryGrant(ctx: OrgContext): Promise<UnlockResult> {
   }
 
   try {
-    return await finishUnlock(
-      {
-        pkg: stored.pkg,
-        keys: { dek: await importDek(stored.pkg.dek), priv: await importPrivateKey(stored.pkg.priv) },
-      },
-      stored.salt,
-      stored.pub,
-      (await fetchMaterial()).material,
-      ctx,
-    );
+    return await finishUnlock(stored.pkg, stored.salt, stored.pub, (await fetchMaterial()).material, ctx);
   } catch {
-    return { error: "Still waiting for the organization key." };
+    return { error: "Still waiting for the organization key.", waiting: true };
   }
 }
 
-/* ----------------------------------------------------- password changes */
-
 /**
- * Registration (step 1): keep the freshly generated package on this device
- * so step 2 and the app itself can use it without asking again.
+ * The device copy may hold another account's keys (a session that ended
+ * without signing out). Using them would encrypt this account's tasks with
+ * the wrong key, so copies are tagged with their account; untagged copies
+ * from older builds are checked against the account once, when online.
  */
-export async function persistNewAccount(
-  material: Pick<AccountMaterial, "salt" | "pub" | "pkg">,
-): Promise<void> {
-  await storeKeys(material);
-  materialCache = null;
-  await deleteMeta("material");
-}
-
-/** Backup codes wait on this device until step 2 stores them server-side. */
-export async function stashRecoveryCodes(codes: string[]): Promise<void> {
-  await setMeta("pending_recovery_codes", codes);
-}
-
-export async function takeRecoveryCodes(): Promise<string[] | null> {
-  return (await getMeta<string[]>("pending_recovery_codes")) ?? null;
-}
-
-export async function clearRecoveryCodes(): Promise<void> {
-  await deleteMeta("pending_recovery_codes");
-}
-
-// Legacy mnemonic helpers (kept for compatibility).
-export async function stashMnemonic(mnemonic: string): Promise<void> {
-  await setMeta("pending_mnemonic", mnemonic);
-}
-
-export async function takeMnemonic(): Promise<string | null> {
-  return (await getMeta<string>("pending_mnemonic")) ?? null;
-}
-
-export async function clearMnemonic(): Promise<void> {
-  await deleteMeta("pending_mnemonic");
-}
-
-/**
- * Recovery blobs for step 2: wrap the key package under each backup code.
- * Returns a JSON array string of wrapped blobs (one per code).
- */
-export async function createRecoveryBlobs(codes: string[]): Promise<string | null> {
-  const stored = await readStoredKeys();
-  if (!stored) return null;
-  const wrapped: string[] = [];
-  for (const code of codes) {
-    const kek = await deriveBackupCodeKek(code, stored.salt);
-    wrapped.push(await encryptJson(kek, stored.pkg));
+async function slotBelongsHere(stored: StoredKeys, ctx: OrgContext): Promise<boolean> {
+  if (!ctx.userId) {
+    return true;
   }
-  return JSON.stringify(wrapped);
+
+  if (stored.userId) {
+    return stored.userId === ctx.userId;
+  }
+
+  const fetched = await fetchMaterial();
+
+  if (fetched.source !== "server") {
+    return true; // offline: keep working from the device
+  }
+
+  const material = fetched.material;
+  const ours = material?.pub
+    ? material.pub === stored.pub
+    : Boolean(material?.salt) && material?.salt === stored.salt; // very old accounts without a public key on file
+
+  if (!ours) {
+    return false;
+  }
+
+  await storeKeys(stored, ctx.userId);
+  return true;
 }
 
-/** Legacy: single recovery blob for a 24-word mnemonic. */
-export async function createRecoveryBlob(mnemonic: string): Promise<string | null> {
-  const stored = await readStoredKeys();
-  if (!stored) return null;
-  const kek = await deriveRecoveryKek(mnemonic, stored.salt);
-  return encryptJson(kek, stored.pkg);
-}
-
-/** Re-wrap the package under a new password (salt kept — recovery depends on it). */
-export async function rewrapForPassword(newPassword: string): Promise<{
-  salt: string;
-  wrapped: string;
-} | null> {
-  const current = requireKeys();
-
-  return rewrapPackage(current.pkg, newPassword, current.salt);
-}
+/* ------------------------------------------- password-era accounts */
 
 /**
- * Apply the result of a password change that already happened server-side:
- * same package, same salt, so nothing local changes. Kept as an explicit
- * hook so future key rotations have one place to land.
+ * Keep a password-era account's password-locked copy of the keys locked with
+ * its current password, so signing in with the password keeps opening the
+ * tasks on a new device after a password change or reset. Uses the open
+ * keys, or `previous` (the password before a change) to open the copy.
+ * Returns true when the copy opens with `password` afterwards.
  */
-export function passwordChanged(): void {
-  void requireKeys();
+export async function keepPasswordCopyCurrent(password: string, previousPassword?: string): Promise<boolean> {
+  try {
+    const fetched = await fetchMaterial();
+    const mat = fetched.material;
+
+    if (fetched.source !== "server" || !mat?.wrapped || !mat.salt) {
+      return false;
+    }
+
+    try {
+      await openAccountMaterial(password, { salt: mat.salt, wrapped: mat.wrapped });
+      return true; // already current
+    } catch {
+      // re-lock below
+    }
+
+    let pkg: KeyPackage | null = session?.pkg ?? null;
+
+    if (!pkg && previousPassword) {
+      try {
+        pkg = (await openAccountMaterial(previousPassword, { salt: mat.salt, wrapped: mat.wrapped })).pkg;
+      } catch {
+        pkg = null;
+      }
+    }
+
+    if (!pkg) {
+      return false;
+    }
+
+    const pub = await publicKeyOf(pkg.priv);
+
+    if (mat.pub && mat.pub !== pub) {
+      return false; // open keys are not the ones the copy holds
+    }
+
+    // Same salt: the backup codes are derived with it.
+    const { wrapped } = await rewrapPackage(pkg, password, mat.salt);
+    const saved = await savePasswordCopy({ password, wrapped, pub });
+
+    if (saved.error) {
+      return false;
+    }
+
+    await fetchMaterial();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------------------------ tasks from before a start-over */
+
+/** What can open the keys from before a "start over". */
+export function hasOlderKeys(keyring: Keyring, material: CryptoMaterial | null): boolean {
+  return (
+    (keyring.status === "ok" && (keyring.archived || keyring.oldWraps.length > 0)) ||
+    Boolean(material?.old.wrapped || material?.old.recovery)
+  );
+}
+
+async function keepOlderKeys(oldPkg: KeyPackage, old: CryptoMaterial["old"]): Promise<{ error: string | null }> {
+  const current = session;
+
+  if (!current) {
+    return { error: "Open your tasks on this device first." };
+  }
+
+  const opened = await openPackage(oldPkg);
+  const raws = [oldPkg.dek];
+
+  // The team key a solo owner had, or a member's old grant.
+  try {
+    if (old.org_wrapped) raws.push(await rawKey(await openOrgKey(opened.dek, old.org_wrapped)));
+  } catch {
+    // not this package's
+  }
+
+  try {
+    if (old.org_grant) raws.push(await rawKey(await openOrgGrant(opened.priv, old.org_grant)));
+  } catch {
+    // not this package's
+  }
+
+  const known = await Promise.all(previous.map((key) => rawKey(key)));
+  const all = Array.from(new Set([...known, ...raws]));
+  const saved = await savePreviousKeys({ blob: await encryptJson(current.dek, { v: 1, keys: all }), pub: current.pub });
+
+  if (saved.error) {
+    return saved;
+  }
+
+  previous = await Promise.all(all.map((raw) => importDek(raw)));
+  await fetchMaterial().catch(() => undefined);
+
+  // Re-encrypt under the current key as they sync (best effort: the keys
+  // are saved either way, and every sync runs this pass again).
+  void import("@/lib/sync")
+    .then((sync) => sync.migrateLegacyRows())
+    .catch(() => undefined);
+
+  return { error: null };
 }
 
 /**
- * Unlock with a backup code (tries all stored wrapped blobs) or a legacy
+ * Open the tasks from before a "start over" with the old password, a backup
+ * code or recovery phrase, or an old recovery key. They are re-encrypted
+ * under the current key as they sync.
+ */
+export async function openOlderTasks(input: string, keyring: Keyring): Promise<{ error: string | null }> {
+  const fetched = await fetchMaterial();
+  const old = fetched.material?.old;
+  const text = input.trim();
+
+  if (!old || !text) {
+    return { error: "Enter your old password, a backup code or your old recovery key." };
+  }
+
+  const candidates: (() => Promise<KeyPackage>)[] = [];
+
+  if (old.salt && old.wrapped) {
+    candidates.push(async () => (await openAccountMaterial(text, { salt: old.salt!, wrapped: old.wrapped! })).pkg);
+  }
+
+  if (old.salt && old.recovery) {
+    candidates.push(async () => (await openWithRecoveryCode(text, { salt: old.salt!, recovery: old.recovery! })).pkg);
+  }
+
+  const secret = parseRecoveryKey(text);
+
+  if (secret && keyring.status === "ok") {
+    for (const wrap of keyring.oldWraps.filter((item) => item.kind === "recovery")) {
+      candidates.push(() => unlockWithSecret(secret, "recovery", wrap.wrapped));
+    }
+  }
+
+  let opened: KeyPackage | null = null;
+
+  for (const attempt of candidates) {
+    try {
+      opened = await attempt();
+      break;
+    } catch {
+      // try the next way in
+    }
+  }
+
+  if (!opened) {
+    return { error: "That doesn't open the older keys. Try another password or code." };
+  }
+
+  return keepOlderKeys(opened, old);
+}
+
+/** The same with a passkey from before the "start over". */
+export async function openOlderTasksWithPasskey(keyring: Keyring): Promise<{ error: string | null }> {
+  if (keyring.status !== "ok") {
+    return { error: "Could not reach your account. Check your connection." };
+  }
+
+  const pkg = await openWithPasskey(keyring.oldWraps.filter((wrap) => wrap.kind === "passkey"));
+  const old = (await fetchMaterial()).material?.old ?? {
+    salt: null,
+    wrapped: null,
+    recovery: null,
+    pub: null,
+    org_wrapped: null,
+    org_grant: null,
+  };
+
+  return keepOlderKeys(pkg, old);
+}
+
+/**
+ * Password-era backup codes (all stored wrapped blobs are tried) or a legacy
  * 24-word recovery phrase.
  */
 export async function openWithRecoveryCode(
@@ -667,7 +1182,7 @@ export async function openWithRecoveryCode(
 
   // Backup code path.
   if (!isValidBackupCodeFormat(input)) {
-    throw new Error("Enter a valid backup code or recovery phrase.");
+    throw new Error("Enter a valid recovery key or backup code.");
   }
   let blobs: string[];
   try {
@@ -691,13 +1206,3 @@ export async function openWithRecoveryCode(
   }
   throw new Error("That backup code does not work for this account.");
 }
-
-/** Legacy alias. */
-export async function openWithPhrase(
-  mnemonic: string,
-  material: { salt: string; wrapped: string },
-): Promise<{ pkg: KeyPackage; keys: { dek: CryptoKey; priv: CryptoKey } }> {
-  return openWithRecovery(mnemonic, material);
-}
-
-export { decryptJson, encryptJson, deriveKek };

@@ -1,25 +1,25 @@
 "use client";
 
 /**
- * Password section of the account screen.
- *
- * Changing the password re-wraps the same key package under the new one
- * (same salt — the recovery phrase keeps working) in the same server action
- * as the password change itself, so the two can never drift apart.
+ * Password section of the account screen. The password is only for signing
+ * in: the end-to-end encryption keys never depend on it, so changing or
+ * adding a password never affects which tasks can be read. Accounts from
+ * before passkeys also keep a copy of their keys locked with the password;
+ * it is re-locked with the new one, so the password keeps opening them.
  */
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
-import { changePasswordWithCrypto, provisionPassword } from "@/app/actions/crypto";
-import { createAccountMaterial } from "@/lib/crypto";
-import { persistNewAccount, rewrapForPassword } from "@/lib/keys";
+import { changePassword, setFirstPassword } from "@/app/actions/crypto";
+import { keepPasswordCopyCurrent } from "@/lib/keys";
 
 /** First password for an account that signed up without one. */
 export function SetPasswordForm() {
+  const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -42,14 +42,7 @@ export function SetPasswordForm() {
     setError(null);
 
     try {
-      const material = await createAccountMaterial(password);
-      const result = await provisionPassword({
-        password,
-        confirm,
-        salt: material.salt,
-        wrapped: material.wrapped,
-        pub: material.pub,
-      });
+      const result = await setFirstPassword({ password, confirm });
 
       if (result.error) {
         setError(result.error);
@@ -57,17 +50,14 @@ export function SetPasswordForm() {
         return;
       }
 
-      await persistNewAccount(material);
-      setDone(true);
+      await keepPasswordCopyCurrent(password);
+
+      // The page now shows the change-password form instead.
+      router.refresh();
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
       setBusy(false);
     }
-  }
-
-  if (done) {
-    // Reload so the gate restores the freshly stored keys for this device.
-    window.location.reload();
   }
 
   return (
@@ -145,21 +135,7 @@ export function ChangePasswordForm() {
     setError(null);
 
     try {
-      const rewrapped = await rewrapForPassword(password);
-
-      if (!rewrapped) {
-        setError("This device is locked — unlock it first, then change your password.");
-        setBusy(false);
-        return;
-      }
-
-      const result = await changePasswordWithCrypto({
-        current,
-        next: password,
-        confirm,
-        salt: rewrapped.salt,
-        wrapped: rewrapped.wrapped,
-      });
+      const result = await changePassword({ current, next: password, confirm });
 
       if (result.error) {
         setError(result.error);
@@ -167,6 +143,11 @@ export function ChangePasswordForm() {
         return;
       }
 
+      // If this fails (offline), the old password still opens the copy, and
+      // the next password sign-in re-locks it.
+      await keepPasswordCopyCurrent(password, current);
+
+      setBusy(false);
       setDone(true);
       setCurrent("");
       setPassword("");
@@ -230,7 +211,7 @@ export function ChangePasswordForm() {
 
       {done ? (
         <p className="auth-note" role="status">
-          Password changed — your tasks stay readable with the new one.
+          Password changed.
         </p>
       ) : null}
 

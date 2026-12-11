@@ -7,70 +7,88 @@ import { requireOnboardedUser } from "@/lib/auth";
 import { PLANS, billingEnabled, isInterval, isPlanId } from "@/lib/billing";
 import { countMembers, getBillingRow } from "@/lib/data/billing";
 import { siteUrl } from "@/lib/env";
-import { disableSubscription, initializeCheckout } from "@/lib/paystack";
+import { disableSubscription, initializeCheckout, type PaymentMethod } from "@/lib/paystack";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { CurrentUser } from "@/lib/types";
 
 function back(key: "notice" | "error", message: string): never {
   redirect(`/billing?${key}=${encodeURIComponent(message)}`);
 }
 
-async function requireBillingOwner() {
-  const current = await requireOnboardedUser();
-
+/** Why this person cannot manage billing, or null when they can. */
+function billingProblem(current: CurrentUser): string | null {
   if (!billingEnabled()) {
-    back("error", "Billing is not turned on.");
+    return "Billing is not turned on.";
   }
 
   if (current.organization && !current.isOwner) {
-    back("error", "Your organization owner manages billing.");
+    return "Your organization owner manages billing.";
+  }
+
+  return null;
+}
+
+async function requireBillingOwner(): Promise<CurrentUser> {
+  const current = await requireOnboardedUser();
+  const problem = billingProblem(current);
+
+  if (problem) {
+    back("error", problem);
   }
 
   return current;
 }
 
-export async function startCheckout(formData: FormData): Promise<void> {
-  const current = await requireBillingOwner();
-  const plan = formData.get("plan");
-  const interval = formData.get("interval");
-  const method = formData.get("method") === "mobile_money" ? "mobile_money" : "card";
+/** An access code for Paystack's popup, or a message to show instead. */
+export type CheckoutResult = { accessCode: string } | { error: string };
+
+export async function startCheckout(choice: {
+  plan: unknown;
+  interval: unknown;
+  method: unknown;
+}): Promise<CheckoutResult> {
+  const current = await requireOnboardedUser();
+  const problem = billingProblem(current);
+  const { plan, interval } = choice;
+  const method: PaymentMethod = choice.method === "mobile_money" ? "mobile_money" : "card";
+
+  if (problem) {
+    return { error: problem };
+  }
 
   if (!isPlanId(plan) || !isInterval(interval)) {
-    back("error", "Choose a plan.");
+    return { error: "Choose a plan." };
   }
 
   if (
     current.organization &&
     (await countMembers(current.organization.id)) > PLANS[plan].memberLimit
   ) {
-    back("error", `Your team is larger than the ${PLANS[plan].name} plan allows.`);
+    return { error: `Your team is larger than the ${PLANS[plan].name} plan allows.` };
   }
 
   const row = await getBillingRow(current.id);
 
   // Two live card subscriptions would charge the buyer twice.
   if (method === "card" && row?.paystack_subscription_code && !row.cancel_at_period_end) {
-    back("error", "Cancel your current subscription before starting a new one.");
+    return { error: "Cancel your current subscription before starting a new one." };
   }
 
-  let url: string;
-
   try {
-    url = await initializeCheckout({
+    const accessCode = await initializeCheckout({
       email: current.email,
       userId: current.id,
       plan,
       interval,
       method,
-      callbackUrl: `${siteUrl()}/billing?notice=${encodeURIComponent(
-        "Thanks! Your plan updates as soon as the payment is confirmed.",
-      )}`,
+      callbackUrl: `${siteUrl()}/billing?checkout=success`,
     });
+
+    return { accessCode };
   } catch (error) {
     console.error("[billing] checkout failed", error);
-    back("error", "Could not start the payment. Please try again.");
+    return { error: "Could not start the payment. Please try again." };
   }
-
-  redirect(url);
 }
 
 export async function cancelSubscription(): Promise<void> {

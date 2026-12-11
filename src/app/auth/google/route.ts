@@ -8,7 +8,7 @@ export async function GET(request: Request) {
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
     options: {
-      redirectTo: `${siteUrl()}/auth/callback?next=%2F`,
+      redirectTo: `${siteUrl()}/auth/callback`,
     },
   });
 

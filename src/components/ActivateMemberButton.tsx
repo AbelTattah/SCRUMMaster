@@ -1,18 +1,17 @@
 "use client";
 
 /**
- * Team page — hand a waiting member their organization key.
+ * Team page — hand a waiting member the organization key right away.
  *
- * The owner's browser wraps the org key (which it holds after unlock) to the
- * member's published public key and stores the grant on their account. The
- * member's waiting screen re-checks every few seconds and enters the app as
- * soon as the grant lands — no re-login needed.
+ * This browser locks the organization key (which it holds once open) to the
+ * member's public key and stores that grant; only the member's devices can
+ * open it. The member's app checks back every few seconds and opens their
+ * tasks as soon as it lands — no re-login needed. (Open apps also do this on
+ * their own; the button is for doing it now.)
  */
 import { useState } from "react";
 
-import { grantOrgKeyToMember } from "@/app/actions/crypto";
-import { grantOrgKey } from "@/lib/crypto";
-import { keys } from "@/lib/keys";
+import { grantMember } from "@/lib/keys";
 
 export function ActivateMemberButton({
   memberId,
@@ -47,20 +46,11 @@ export function ActivateMemberButton({
         `Share the organization key with ${memberName} so they can open tasks`
       }
       onClick={async () => {
-        const session = keys();
-
-        if (!session?.orgKey) {
-          setError("Unlock your account first.");
-          setState("error");
-          return;
-        }
-
         setState("working");
         setError(null);
 
         try {
-          const grant = await grantOrgKey(pub, session.orgKey);
-          const result = await grantOrgKeyToMember(memberId, grant);
+          const result = await grantMember(memberId, pub);
 
           if (result.error) {
             setError(result.error);

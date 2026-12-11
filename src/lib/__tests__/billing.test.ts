@@ -1,7 +1,14 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PLANS, billingEnabled, entitlement, type BillingRow } from "@/lib/billing";
+import {
+  PLANS,
+  billingEnabled,
+  entitlement,
+  parsePlanChoice,
+  planHref,
+  type BillingRow,
+} from "@/lib/billing";
 import { purchaseFromCharge, validSignature } from "@/lib/paystack";
 
 const rpc = vi.fn(async () => ({ data: true, error: null }));
@@ -78,6 +85,14 @@ describe("purchaseFromCharge", () => {
     expect(purchaseFromCharge(charge)).toEqual({ plan: "team", interval: "monthly" });
   });
 
+  it("reads metadata that comes back as a string", () => {
+    expect(purchaseFromCharge({ ...charge, metadata: JSON.stringify(charge.metadata) })).toEqual({
+      plan: "team",
+      interval: "monthly",
+    });
+    expect(purchaseFromCharge({ ...charge, metadata: "not json" })).toBeNull();
+  });
+
   it("rejects a short amount or another currency", () => {
     expect(purchaseFromCharge({ ...charge, amount: 100 })).toBeNull();
     expect(purchaseFromCharge({ ...charge, currency: "NGN" })).toBeNull();
@@ -146,5 +161,20 @@ describe("webhook", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect((await post(body, sign(body))).status).toBe(200);
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("plan choice", () => {
+  it("reads the cookie and URL forms, ignoring junk", () => {
+    expect(parsePlanChoice("team.yearly")).toEqual({ plan: "team", interval: "yearly" });
+    expect(parsePlanChoice("business", "bogus")).toEqual({ plan: "business", interval: "monthly" });
+    expect(parsePlanChoice("free")).toBeNull();
+    expect(parsePlanChoice(undefined)).toBeNull();
+  });
+
+  it("sends visitors to sign up and members to billing", () => {
+    expect(planHref("team", "yearly", false)).toBe("/register?plan=team&interval=yearly");
+    expect(planHref("team", "monthly", true)).toBe("/billing?plan=team&interval=monthly");
+    expect(planHref("free", "monthly", false)).toBe("/register");
   });
 });

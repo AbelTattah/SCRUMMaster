@@ -8,6 +8,7 @@ import { signOut } from "@/app/actions/auth";
 import { AccountSwitcher } from "@/components/AccountSwitcher";
 import { ConfirmForm } from "@/components/ConfirmForm";
 import { Icon } from "@/components/icons";
+import { PremiumButton, PremiumMark } from "@/components/billing/PlanContext";
 import { NotificationBell } from "@/components/NotificationBell";
 import { clearOfflineSession } from "@/lib/offlineSession";
 import { clearKeys } from "@/lib/keys";
@@ -80,10 +81,13 @@ export function Sidebar({
   user,
   counts,
   isGuest,
+  billing,
 }: {
   user: CurrentUser;
   counts: Counts;
   isGuest?: boolean;
+  /** True when this deployment sells plans. */
+  billing?: boolean;
 }) {
   const { view, page, q } = useLocation();
   const links = hrefs(page, q);
@@ -175,6 +179,7 @@ export function Sidebar({
         >
           <Icon name="sprint" />
           <span className="nav-label">Sprints</span>
+          <PremiumMark />
         </Link>
         {user.isOwner ? (
           <Link
@@ -184,6 +189,7 @@ export function Sidebar({
           >
             <Icon name="team" />
             <span className="nav-label">Team</span>
+            <PremiumMark />
           </Link>
         ) : null}
       </nav>
@@ -198,6 +204,12 @@ export function Sidebar({
           <Icon name="user" />
           <span className="nav-label">Profile</span>
         </Link>
+        {billing ? (
+          <Link className="nav-item" href={isGuest ? "/pricing" : "/billing"}>
+            <Icon name="report" />
+            <span className="nav-label">{isGuest ? "Pricing" : "Billing"}</span>
+          </Link>
+        ) : null}
       </nav>
       </div>
 
@@ -393,6 +405,8 @@ export function Topbar({
 
       <div className="topbar-right">
         <NetworkPill />
+
+        <PremiumButton />
 
         {!isGuest ? <NotificationBell unread={unread} notifications={notifications} /> : null}
 

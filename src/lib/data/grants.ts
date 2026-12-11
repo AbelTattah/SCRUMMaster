@@ -1,45 +1,51 @@
-import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+
 export interface MemberGrantStatus {
-  /** The member's raw ECDH public key (plain — safe to send to the owner). */
+  /** The member's public key (public material — safe to show teammates). */
   pub: string | null;
-  /** Has an organization key grant been stored for them yet? */
+  /** Nobody has granted them the organization key yet. */
   needsGrant: boolean;
 }
 
 /**
- * Which members of an organization still need their organization-key grant.
- *
- * Everything read here is public material (salt-style metadata and raw
- * public keys) — the wrapped keys themselves are never touched. Used by the
- * team page to render the "Activate" button.
+ * Which teammates still wait for the organization key. Only public keys and
+ * whether a grant exists are read — never a key. Grants are normally handed
+ * out automatically by any member's open app; the team page's "Activate"
+ * button does it on the spot.
  */
 export async function memberGrantStatus(
   organizationId: string,
   excludeId: string,
 ): Promise<Record<string, MemberGrantStatus>> {
-  if (!hasAdminKey()) {
-    return {};
-  }
-
   const supabase = await createServerSupabaseClient();
   const { data: profiles } = await supabase
     .from("profiles")
     .select("id")
     .eq("organization_id", organizationId)
     .neq("id", excludeId);
+  const ids = (profiles ?? []).map((profile: { id: string }) => profile.id);
 
+  if (ids.length === 0) {
+    return {};
+  }
+
+  const [identities, grants] = await Promise.all([
+    supabase.from("identity_keys").select("user_id,pub").in("user_id", ids),
+    supabase.from("organization_key_grants").select("user_id").eq("organization_id", organizationId),
+  ]);
+
+  if (identities.error || grants.error) {
+    return {}; // key tables not set up yet
+  }
+
+  const pubs = new Map((identities.data ?? []).map((row: { user_id: string; pub: string }) => [row.user_id, row.pub]));
+  const granted = new Set((grants.data ?? []).map((row: { user_id: string }) => row.user_id));
   const status: Record<string, MemberGrantStatus> = {};
 
-  for (const profile of profiles ?? []) {
-    const { data } = await createAdminClient().auth.admin.getUserById(profile.id);
-    const meta = (data.user?.user_metadata ?? {}) as Record<string, unknown>;
-    const pub = typeof meta.crypto_pub === "string" && meta.crypto_pub ? meta.crypto_pub : null;
+  for (const id of ids) {
+    const pub = pubs.get(id) ?? null;
 
-    status[profile.id] = {
-      pub,
-      needsGrant: pub !== null && typeof meta.crypto_org_grant !== "string",
-    };
+    status[id] = { pub, needsGrant: pub !== null && !granted.has(id) };
   }
 
   return status;

@@ -125,26 +125,28 @@ export function ReportControls({
         </div>
       ) : null}
 
-      <button
-        className="btn-primary btn-small report-download"
-        type="button"
-        onClick={onDownload}
-        disabled={downloading}
-      >
-        {downloading ? "Preparing…" : "Download PDF"}
-      </button>
-
-      {onDownloadWord ? (
+      <div className="report-downloads">
         <button
-          className="btn-ghost btn-small report-download"
+          className="btn-primary btn-small report-download"
           type="button"
-          onClick={onDownloadWord}
-          disabled={downloadingWord}
-          title="Export the stand-up report as a Word document"
+          onClick={onDownload}
+          disabled={downloading}
         >
-          {downloadingWord ? "Preparing…" : "Download Word"}
+          {downloading ? "Preparing…" : "Download PDF"}
         </button>
-      ) : null}
+
+        {onDownloadWord ? (
+          <button
+            className="btn-ghost btn-small report-download"
+            type="button"
+            onClick={onDownloadWord}
+            disabled={downloadingWord}
+            title="Export the stand-up report as a Word document"
+          >
+            {downloadingWord ? "Preparing…" : "Download Word"}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

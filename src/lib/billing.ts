@@ -122,3 +122,63 @@ export function entitlement(row: BillingRow | null, now: Date = new Date()): Ent
 export function formatPrice(pesewas: number): string {
   return `${CURRENCY} ${(pesewas / 100).toLocaleString("en-GH")}`;
 }
+
+export type CardId = "free" | PlanId;
+
+/** The three cards shown wherever plans are offered. */
+export const PLAN_CARDS: {
+  id: CardId;
+  name: string;
+  caption: string;
+  features: string[];
+  popular?: boolean;
+}[] = [
+  { id: "free", name: "Free", caption: "For one person", features: FREE_FEATURES },
+  {
+    id: "team",
+    name: PLANS.team.name,
+    caption: `Up to ${PLANS.team.memberLimit} people`,
+    features: ["Everything in Free", ...TEAM_FEATURES],
+    popular: true,
+  },
+  {
+    id: "business",
+    name: PLANS.business.name,
+    caption: `Up to ${PLANS.business.memberLimit} people`,
+    features: [
+      "Everything in Team",
+      `Room for ${PLANS.business.memberLimit} people`,
+      "Suits several teams working on one product",
+    ],
+  },
+];
+
+export interface PlanChoice {
+  plan: PlanId;
+  interval: Interval;
+}
+
+/** Remembers the plan someone picked while they sign up or sign in. */
+export const PLAN_COOKIE = "scrum-plan";
+
+/** Read a "team.yearly" cookie value, or a plan and interval from a URL. */
+export function parsePlanChoice(plan: unknown, interval?: unknown): PlanChoice | null {
+  if (typeof plan === "string" && interval === undefined) {
+    [plan, interval] = plan.split(".");
+  }
+
+  if (!isPlanId(plan)) {
+    return null;
+  }
+
+  return { plan, interval: isInterval(interval) ? interval : "monthly" };
+}
+
+/** Where a plan button leads, depending on whether the visitor has an account. */
+export function planHref(id: CardId, interval: Interval, signedIn: boolean): string {
+  if (id === "free") {
+    return signedIn ? "/" : "/register";
+  }
+
+  return `${signedIn ? "/billing" : "/register"}?plan=${id}&interval=${interval}`;
+}

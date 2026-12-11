@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import {
@@ -10,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { UPGRADE_HREF, usePlan } from "@/components/billing/PlanContext";
 import { createSprintLocal, pullSprints, updateSprintStatusLocal } from "@/lib/sync";
 import { localdb } from "@/lib/localdb";
 import type { Sprint } from "@/lib/types";
@@ -26,6 +28,8 @@ export function SprintSelector({ selectedSprintId, onSelect }: SprintSelectorPro
   const [goal, setGoal] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const { locked } = usePlan();
+  const router = useRouter();
 
   useEffect(() => {
     void pullSprints();
@@ -81,7 +85,7 @@ export function SprintSelector({ selectedSprintId, onSelect }: SprintSelectorPro
         <button
           type="button"
           className="btn-add btn-small"
-          onClick={() => setOpen(true)}
+          onClick={() => (locked ? router.push(UPGRADE_HREF) : setOpen(true))}
         >
           + Sprint
         </button>

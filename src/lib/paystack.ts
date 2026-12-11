@@ -53,7 +53,16 @@ export interface ChargeData {
 }
 
 export function chargeMetadata(data: ChargeData): { userId?: string; plan?: unknown; interval?: unknown } {
-  const meta = data.metadata;
+  let meta = data.metadata;
+
+  // Paystack can echo metadata back as a JSON string.
+  if (typeof meta === "string") {
+    try {
+      meta = JSON.parse(meta);
+    } catch {
+      return {};
+    }
+  }
 
   if (!meta || typeof meta !== "object") {
     return {};
@@ -109,7 +118,10 @@ async function paystack<T>(path: string, init?: RequestInit): Promise<T> {
   return body.data as T;
 }
 
-/** Start a hosted checkout and return the page to send the buyer to. */
+/**
+ * Start a checkout and return its access code, which the browser hands to
+ * Paystack's popup. The amount, plan and channels are fixed here, on the server.
+ */
 export async function initializeCheckout(options: {
   email: string;
   userId: string;
@@ -129,7 +141,7 @@ export async function initializeCheckout(options: {
     }
   }
 
-  const data = await paystack<{ authorization_url: string }>("/transaction/initialize", {
+  const data = await paystack<{ access_code: string }>("/transaction/initialize", {
     method: "POST",
     body: JSON.stringify({
       email: options.email,
@@ -142,7 +154,7 @@ export async function initializeCheckout(options: {
     }),
   });
 
-  return data.authorization_url;
+  return data.access_code;
 }
 
 export async function disableSubscription(code: string): Promise<void> {
