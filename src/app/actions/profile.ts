@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { requireOnboardedUser } from "@/lib/auth";
 import { isMember } from "@/lib/data/memberships";
+import { parseEmails } from "@/lib/memberEmails";
 import { addMemberToOrganization, removeMemberFromOrganization } from "@/lib/members";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -173,46 +174,75 @@ export async function associateMember(formData: FormData): Promise<void> {
     back("/account?tab=organization", "error", "Only the organization account can manage members.");
   }
 
-  const email = field(formData, "email").trim().toLowerCase();
+  const { emails, invalid } = parseEmails(field(formData, "email"));
 
-  if (!isValidEmail(email)) {
-    back("/account?tab=organization", "error", "Please enter a valid email address.");
+  if (invalid.length > 0) {
+    back("/account?tab=organization", "error", `Invalid email address: ${invalid[0]}.`);
   }
 
-  const member = await findProfileByEmail(email);
+  if (emails.length === 0) {
+    back("/account?tab=organization", "error", "Enter at least one email address.");
+  }
 
-  if (!member) {
-    back(
-      "/account?tab=organization",
-      "error",
-      "No account uses that email yet. Ask them to sign up first, then add them.",
+  const added: string[] = [];
+  const skipped: string[] = [];
+  const failed: string[] = [];
+
+  for (const email of emails) {
+    if (email === current.email.toLowerCase()) {
+      skipped.push(`${email} (your own account)`);
+      continue;
+    }
+
+    const member = await findProfileByEmail(email);
+
+    if (!member) {
+      failed.push(`${email}: no account uses that email yet — ask them to sign up first`);
+      continue;
+    }
+
+    if (member.id === current.id) {
+      skipped.push(`${member.name} (your own account)`);
+      continue;
+    }
+
+    // People can be on several teams, so being in another one is fine.
+    const result = await addMemberToOrganization(
+      current.organization,
+      current.profile.name,
+      member.email,
     );
-  }
 
-  if (member.id === current.id) {
-    back("/account?tab=organization", "error", "That is your own account.");
-  }
+    if (result.status === "duplicate") {
+      skipped.push(`${member.name} (already in your organization)`);
+      continue;
+    }
 
-  // People can be on several teams, so being in another one is fine.
-  const result = await addMemberToOrganization(
-    current.organization,
-    current.profile.name,
-    member.email,
-  );
+    if (result.status === "error") {
+      failed.push(`${member.name}: ${result.message}`);
+      continue;
+    }
 
-  if (result.status === "duplicate") {
-    back("/account?tab=organization", "error", `${member.name} is already in your organization.`);
-  }
-
-  if (result.status === "error") {
-    back("/account?tab=organization", "error", result.message);
+    added.push(member.name);
   }
 
   revalidatePath("/", "layout");
+
+  const parts: string[] = [];
+  if (added.length > 0) {
+    parts.push(`Added ${added.length}: ${added.join(", ")}`);
+  }
+  if (skipped.length > 0) {
+    parts.push(`Skipped: ${skipped.join(", ")}`);
+  }
+  if (failed.length > 0) {
+    parts.push(`Failed: ${failed.join("; ")}`);
+  }
+
   back(
     "/account?tab=organization",
-    "notice",
-    `${member.name} was added to ${current.organization.name}.`,
+    failed.length > 0 ? "error" : "notice",
+    parts.join(". "),
   );
 }
 

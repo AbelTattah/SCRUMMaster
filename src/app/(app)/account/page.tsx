@@ -207,13 +207,17 @@ export default async function AccountPage({
 
                       <form action={associateMember} className="inline-form add-member">
                         <Label className="field w-full">
-                          <span>Add a member by email</span>
+                          <span>Add members by email</span>
                           <Input
-                            type="email"
+                            type="text"
                             name="email"
-                            placeholder="teammate@example.com"
+                            placeholder="teammate@example.com, another@example.com"
+                            autoComplete="off"
                             required
                           />
+                          <span className="field-hint">
+                            Separate multiple addresses with commas.
+                          </span>
                         </Label>
 
                         <Button type="submit" size="sm">
