@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireOnboardedUser } from "@/lib/auth";
-import { memberSlotError } from "@/lib/data/billing";
+import { isMember } from "@/lib/data/memberships";
+import { addMemberToOrganization, removeMemberFromOrganization } from "@/lib/members";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
@@ -139,11 +140,6 @@ export async function updateAvatar(formData: FormData): Promise<void> {
 
 export async function createOrganizationAction(formData: FormData): Promise<void> {
   const current = await requireOnboardedUser();
-
-  if (current.organization) {
-    back("/account?tab=organization", "error", "You already belong to an organization.");
-  }
-
   const name = field(formData, "org_name").trim();
 
   if (name.length < 2 || name.length > 80) {
@@ -166,7 +162,7 @@ export async function createOrganizationAction(formData: FormData): Promise<void
   back(
     "/account?tab=organization",
     "notice",
-    "Organization created. This account is now the organization account.",
+    "Organization created. You are now working in it; switch teams from the sidebar.",
   );
 }
 
@@ -197,28 +193,19 @@ export async function associateMember(formData: FormData): Promise<void> {
     back("/account?tab=organization", "error", "That is your own account.");
   }
 
-  if (member.organization_id === current.organization.id) {
+  // People can be on several teams, so being in another one is fine.
+  const result = await addMemberToOrganization(
+    current.organization,
+    current.profile.name,
+    member.email,
+  );
+
+  if (result.status === "duplicate") {
     back("/account?tab=organization", "error", `${member.name} is already in your organization.`);
   }
 
-  if (member.organization_id) {
-    back(
-      "/account?tab=organization",
-      "error",
-      `${member.name} already belongs to another organization.`,
-    );
-  }
-
-  const blocked = await memberSlotError(current.organization);
-
-  if (blocked) {
-    back("/account?tab=organization", "error", blocked);
-  }
-
-  const { error } = await setOrganization(member.id, current.organization.id);
-
-  if (error) {
-    back("/account?tab=organization", "error", error);
+  if (result.status === "error") {
+    back("/account?tab=organization", "error", result.message);
   }
 
   revalidatePath("/", "layout");
@@ -248,15 +235,15 @@ export async function removeMember(formData: FormData): Promise<void> {
 
   const { data: profile } = await (await createServerSupabaseClient())
     .from("profiles")
-    .select("id,name,organization_id")
+    .select("id,name")
     .eq("id", memberId)
-    .maybeSingle<{ id: string; name: string; organization_id: string | null }>();
+    .maybeSingle<{ id: string; name: string }>();
 
-  if (!profile || profile.organization_id !== current.organization.id) {
+  if (!profile || !(await isMember(current.organization.id, profile.id))) {
     back("/account?tab=organization", "error", "That account is not a member of your organization.");
   }
 
-  const { error } = await setOrganization(profile.id, null);
+  const { error } = await removeMemberFromOrganization(profile.id, current.organization.id);
 
   if (error) {
     back("/account?tab=organization", "error", error);
@@ -285,7 +272,8 @@ export async function leaveOrganization(): Promise<void> {
     );
   }
 
-  const { error } = await setOrganization(current.id, null);
+  // Their active team moves to another of theirs, if any.
+  const { error } = await removeMemberFromOrganization(current.id, current.organization.id);
 
   if (error) {
     back("/account?tab=organization", "error", error);
@@ -347,9 +335,9 @@ export async function updateScrumRole(formData: FormData): Promise<void> {
       : null;
 
   const { error } = await createAdminClient()
-    .from("profiles")
+    .from("organization_members")
     .update({ scrum_role: value })
-    .eq("id", memberId)
+    .eq("user_id", memberId)
     .eq("organization_id", current.organization.id);
 
   if (error) {

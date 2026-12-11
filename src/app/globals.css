@@ -5458,6 +5458,23 @@ pre, code {
     white-space: nowrap;
 }
 .workspace-meta small { color: var(--muted); font-size: 11px; }
+.team-switcher { display: block; min-width: 0; }
+.team-switcher select {
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0 14px 0 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+.team-switcher select:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-radius: 4px; }
+.team-switcher select:disabled { cursor: progress; opacity: 0.6; }
+.team-switcher-error { color: var(--danger, #c0392b) !important; }
 .workspace-add {
     display: grid;
     place-items: center;

@@ -27,7 +27,17 @@ import {
   setMeta,
   type LocalTodo,
 } from "@/lib/localdb";
-import { contentKey, contentKeyWhenReady, grantPendingMembers, keys, previousKeys, UNLOCK_EVENT } from "@/lib/keys";
+import {
+  activeTeam,
+  contentKey,
+  contentKeyWhenReady,
+  grantPendingMembers,
+  keyForTeam,
+  keys,
+  previousKeys,
+  readingKeys,
+  UNLOCK_EVENT,
+} from "@/lib/keys";
 import { asPriority, isDateKey, parseDetails, serializeDetails } from "@/lib/taskModel";
 import type { TeamTodo, Sprint } from "@/lib/types";
 
@@ -59,6 +69,11 @@ export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
 
   return () => listeners.delete(listener);
+}
+
+/** Re-render every list (say, once the keys of the user's other teams open). */
+export function refreshViews(): void {
+  notify();
 }
 
 function notify(): void {
@@ -130,33 +145,18 @@ export async function decryptText(value: string | null | undefined): Promise<str
     return value; // legacy plaintext row
   }
 
-  const session = keys();
-
-  if (!session) {
+  if (!keys()) {
     return UNREADABLE;
   }
 
-  const first = await decryptField(session.orgKey ?? session.dek, value);
+  // The active team's key, the personal key (written while the account was
+  // personal), the user's other teams' keys, then keys from before a
+  // "start over" that the user opened again.
+  for (const key of readingKeys()) {
+    const plain = await decryptField(key, value);
 
-  if (first !== UNREADABLE) {
-    return first;
-  }
-
-  if (session.orgKey) {
-    // Written while the account was personal (or before a grant arrived).
-    const personal = await decryptField(session.dek, value);
-
-    if (personal !== UNREADABLE) {
-      return personal;
-    }
-  }
-
-  // Written before a "start over", with keys the user opened again.
-  for (const key of previousKeys()) {
-    const older = await decryptField(key, value);
-
-    if (older !== UNREADABLE) {
-      return older;
+    if (plain !== UNREADABLE) {
+      return plain;
     }
   }
 
@@ -171,10 +171,8 @@ async function readableOnlyWithPrevious(value: string | null | undefined): Promi
     return null;
   }
 
-  const session = keys();
-
-  for (const key of [session?.orgKey, session?.dek]) {
-    if (key && (await decryptField(key, value)) !== UNREADABLE) {
+  for (const key of readingKeys()) {
+    if (!older.includes(key) && (await decryptField(key, value)) !== UNREADABLE) {
       return null;
     }
   }
@@ -242,9 +240,30 @@ export async function visibleTeamRows(): Promise<LocalTodo[]> {
 
 /* ----------------------------------------------------------- local writes */
 
+/**
+ * The team a task's content is written for: its own team, or — for a
+ * personal task edited inside a team — the active team, which it joins (as
+ * it always did). Its key is that team's key.
+ */
+function teamOf(row: LocalTodo | undefined): string | null {
+  return row?.organization_id ?? activeTeam();
+}
+
+function keyForRow(row: LocalTodo | undefined): CryptoKey | null {
+  return keyForTeam(teamOf(row));
+}
+
+/** Why a row cannot be re-encrypted right now. */
+function lockedMessage(row: LocalTodo | undefined): string {
+  return contentKey() && row?.organization_id
+    ? "This task belongs to another of your teams, and its key has not reached this device yet."
+    : "The app is locked.";
+}
+
 async function applyUpsert(
   id: string,
   state: {
+    organization_id?: string | null;
     title?: string;
     start_time?: string | null;
     end_time?: string | null;
@@ -266,6 +285,14 @@ async function applyUpsert(
   const row: LocalTodo = {
     id,
     user_id: existing?.user_id ?? me.id,
+    // Set when the content is (re-)encrypted for a team; new tasks join the
+    // active team.
+    organization_id:
+      state.organization_id !== undefined
+        ? state.organization_id
+        : existing
+          ? (existing.organization_id ?? null)
+          : activeTeam(),
     title: state.title ?? existing?.title ?? "",
     blocker: state.blocker !== undefined ? state.blocker : (existing?.blocker ?? null),
     completed: state.completed ?? existing?.completed ?? false,
@@ -324,6 +351,7 @@ function pushOpFor(row: LocalTodo): PushOp {
     priority: row.priority ?? null,
     status: row.status ?? null,
     details: row.details ?? null,
+    organization_id: row.organization_id ?? null,
   };
 }
 
@@ -360,6 +388,7 @@ export async function createTodoLocal(draft: {
   await applyUpsert(
     id,
     {
+      organization_id: isGuest ? null : activeTeam(),
       title: storedTitle,
       due_date: draft.due_date ?? null,
       priority: draft.priority ?? null,
@@ -450,6 +479,7 @@ export async function importTodosLocal(rows: Array<Record<string, unknown>>): Pr
     await applyUpsert(
       id,
       {
+        organization_id: isGuest ? null : activeTeam(),
         title: storedTitle,
         blocker: storedBlocker,
         start_time: start,
@@ -504,18 +534,17 @@ export async function saveTodoLocal(
     return { error: "Please enter a todo title." };
   }
 
-  const key = contentKey();
-
   const isGuest = guestViewer();
-
-  if (!key && !isGuest) {
-    return { error: "The app is locked." };
-  }
-
   const existing = await getTodo(id);
 
   if (!existing) {
     return { error: "That todo no longer exists." };
+  }
+
+  const key = keyForRow(existing);
+
+  if (!key && !isGuest) {
+    return { error: lockedMessage(existing) };
   }
 
   const storedTitle =
@@ -524,6 +553,7 @@ export async function saveTodoLocal(
   await applyUpsert(
     id,
     {
+      ...(isGuest ? {} : { organization_id: teamOf(existing) }),
       title: storedTitle,
       start_time: draft.start_time !== undefined ? draft.start_time : existing.start_time,
       end_time: draft.end_time !== undefined ? draft.end_time : existing.end_time,
@@ -557,17 +587,18 @@ export async function setBlockerLocal(id: string, blocker: string): Promise<Inli
     return { error: "That todo no longer exists." };
   }
 
-  const key = contentKey();
+  const key = keyForRow(existing);
   const isGuest = guestViewer();
 
   if (!key && note && !isGuest) {
-    return { error: "The app is locked." };
+    return { error: lockedMessage(existing) };
   }
 
   const storedBlocker =
     keepUnreadable(note, existing.blocker) ?? (!note ? null : isGuest ? note : await encryptField(key!, note));
 
   await applyUpsert(id, {
+    ...(isGuest || !note ? {} : { organization_id: teamOf(existing) }),
     title: existing.title,
     blocker: storedBlocker,
     completed: existing.completed,
@@ -639,9 +670,9 @@ export async function patchTodoLocal(
     return { error: "Please enter a todo title." };
   }
 
-  const key = contentKey();
+  const key = keyForRow(existing);
   const isGuest = guestViewer();
-  const next = { ...patch };
+  const next: Parameters<typeof applyUpsert>[1] = { ...patch };
 
   for (const field of ["title", "blocker", "details"] as const) {
     const value = patch[field]?.trim();
@@ -660,10 +691,14 @@ export async function patchTodoLocal(
     }
 
     if (value && !key && !isGuest) {
-      return { error: "The app is locked." };
+      return { error: lockedMessage(existing) };
     }
 
     const stored = value ? (isGuest ? value : await encryptField(key!, value)) : null;
+
+    if (stored && !isGuest) {
+      next.organization_id = teamOf(existing);
+    }
 
     if (field === "title") next.title = stored!;
     else next[field] = stored;
@@ -721,6 +756,10 @@ function toLocal(
   return {
     id: incoming.id,
     user_id: incoming.user_id,
+    organization_id:
+      incoming.organization_id !== undefined
+        ? incoming.organization_id
+        : (previous?.organization_id ?? null),
     title: incoming.title,
     blocker: incoming.blocker,
     completed: incoming.completed,
@@ -964,9 +1003,7 @@ export async function pullTeam(): Promise<void> {
  * every sync until nothing is left in the clear.
  */
 export async function migrateLegacyRows(): Promise<number> {
-  const key = contentKey();
-
-  if (!key) {
+  if (!contentKey()) {
     return 0;
   }
 
@@ -974,7 +1011,10 @@ export async function migrateLegacyRows(): Promise<number> {
   let migrated = 0;
 
   for (const row of rows) {
-    if (row.tombstone) {
+    // Each task is re-encrypted with its own team's key.
+    const key = keyForRow(row);
+
+    if (row.tombstone || !key) {
       continue;
     }
 
@@ -996,7 +1036,7 @@ export async function migrateLegacyRows(): Promise<number> {
       continue;
     }
 
-    const next: LocalTodo = { ...row };
+    const next: LocalTodo = { ...row, organization_id: teamOf(row) };
 
     if (!titleIsEncrypted) {
       next.title = await encryptField(key, row.title);

@@ -52,13 +52,21 @@ export async function setOrganization(
 export async function listMembers(organizationId: string, ownerId: string): Promise<Member[]> {
   const admin = await createServerSupabaseClient();
 
-  const { data: profiles } = await admin
-    .from("profiles")
-    .select("id,name,email,avatar_url,xp,invited_at,scrum_role")
-    .eq("organization_id", organizationId)
-    .order("name", { ascending: true });
+  const { data: memberships } = await admin
+    .from("organization_members")
+    .select("scrum_role, profile:profiles(id,name,email,avatar_url,xp,invited_at)")
+    .eq("organization_id", organizationId);
 
-  if (!profiles || profiles.length === 0) {
+  // The Scrum role belongs to the membership: it differs from team to team.
+  const profiles = ((memberships ?? []) as unknown as {
+    scrum_role: string | null;
+    profile: Record<string, unknown> | null;
+  }[])
+    .filter((row) => row.profile)
+    .map((row): Record<string, unknown> => ({ ...row.profile!, scrum_role: row.scrum_role }))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+
+  if (profiles.length === 0) {
     return [];
   }
 

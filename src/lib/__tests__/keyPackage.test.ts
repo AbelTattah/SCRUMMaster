@@ -483,6 +483,10 @@ describe("opening tasks on devices", () => {
       { id: owner.id, organization_id: orgId },
       { id: member.id, organization_id: orgId },
     ];
+    db.organization_members = [
+      { organization_id: orgId, user_id: owner.id },
+      { organization_id: orgId, user_id: member.id },
+    ];
 
     fake.user = owner;
     expect(await keys.createAccountKeys(ctxFor(owner))).toEqual({ error: null });
@@ -508,6 +512,57 @@ describe("opening tasks on devices", () => {
     fake.user = member;
     expect(await keys.retryOrgKey(ctxFor(member))).toEqual({ error: null });
     expect(await decryptJson(keys.contentKey()!, secret)).toEqual({ title: "Team task" });
+  });
+
+  it("opens the keys of every team for someone on several teams", async () => {
+    const keys = await import("@/lib/keys");
+    const actions = await import("@/app/actions/keyring");
+    const teamA = randomUUID();
+    const teamB = randomUUID();
+    const ownerB = account({ isOwner: true, organization: { id: teamB } });
+    // Owns team A (and works in it), and was added to team B as well.
+    const member = account({ isOwner: true, organization: { id: teamA } });
+    db.organization_members = [
+      { organization_id: teamB, user_id: ownerB.id },
+      { organization_id: teamA, user_id: member.id },
+      { organization_id: teamB, user_id: member.id },
+    ];
+
+    fake.user = ownerB;
+    expect(await keys.createAccountKeys(ctxFor(ownerB))).toEqual({ error: null });
+    const keyB = keys.contentKey()!;
+    const secretB = await encryptField(keyB, "Team B task");
+    await settle();
+
+    await newDevice();
+    fake.user = member;
+    expect(await keys.createAccountKeys(ctxFor(member))).toEqual({ error: null });
+    await settle();
+
+    // Team B's owner grants their team key to the newcomer.
+    fake.user = ownerB;
+    const [pending] = await actions.listMembersNeedingOrgKey(teamB);
+    expect(pending.id).toBe(member.id);
+    await actions.addOrgKeyGrant({
+      userId: member.id,
+      grant: await grantOrgKey(pending.pub, keyB),
+      organizationId: teamB,
+    });
+    expect(db.organization_key_grants.find((g) => g.user_id === member.id && g.organization_id === teamB)).toBeTruthy();
+
+    // Back in team A, the member's app reads team B's tasks with team B's key.
+    fake.user = member;
+    expect(await keys.retryOrgKey(ctxFor(member))).toEqual({ error: null });
+    await settle();
+
+    expect(keys.activeTeam()).toBe(teamA);
+    expect(keys.keyForTeam(teamA)).toBe(keys.contentKey());
+    expect(await decryptField(keys.keyForTeam(teamB)!, secretB)).toBe("Team B task");
+    expect(keys.readingKeys()).toContain(keys.keyForTeam(teamB));
+    // A team whose key never reached this device: no key, so nothing is
+    // re-encrypted with the wrong one.
+    expect(keys.keyForTeam(randomUUID())).toBeNull();
+    expect(keys.keyForTeam(null)).toBe(keys.contentKey());
   });
 
   it("never makes a second organization key while teammates hold the first", async () => {

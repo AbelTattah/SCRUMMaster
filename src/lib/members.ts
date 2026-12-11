@@ -4,6 +4,7 @@ import { sendMail } from "@/lib/mail";
 import { inviteEmail } from "@/lib/emails";
 import { siteUrl } from "@/lib/env";
 import { memberSlotError } from "@/lib/data/billing";
+import { addMembership, removeMembership } from "@/lib/data/memberships";
 import { findProfileByEmail, updateProfile } from "@/lib/data/profiles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Organization } from "@/lib/types";
@@ -12,15 +13,15 @@ export type AttachResult =
   | { status: "invited"; name: string }
   | { status: "attached"; name: string; emailSent: boolean }
   | { status: "duplicate"; name: string }
-  | { status: "elsewhere" }
   | { status: "error"; message: string };
 
 /**
- * Attach a person to an organization by email.
+ * Add a person to an organization by email.
  *
- * Existing accounts are moved into the organization directly. Unknown emails
- * get a brand-new account whose recovery link doubles as the "set your
- * password" invite, so the owner never has to invent a temporary password.
+ * People can belong to several teams, so an existing account simply gains a
+ * membership; it becomes their active team only if they had none. Unknown
+ * emails get a brand-new account whose recovery link doubles as the "set
+ * your password" invite, so the owner never has to invent a password.
  */
 export async function addMemberToOrganization(
   organization: Pick<Organization, "id" | "name" | "owner_id">,
@@ -32,31 +33,43 @@ export async function addMemberToOrganization(
 
   const existing = await findProfileByEmail(email);
 
-  // Someone already in an organization is reported below; anyone else needs a seat.
-  if (!existing?.organization_id) {
-    const blocked = await memberSlotError(organization);
+  if (existing) {
+    const { data: membership } = await admin
+      .from("organization_members")
+      .select("user_id")
+      .eq("organization_id", organization.id)
+      .eq("user_id", existing.id)
+      .maybeSingle<{ user_id: string }>();
 
-    if (blocked) {
-      return { status: "error", message: blocked };
+    if (membership) {
+      return { status: "duplicate", name: existing.name };
     }
   }
 
+  const blocked = await memberSlotError(organization);
+
+  if (blocked) {
+    return { status: "error", message: blocked };
+  }
+
   if (existing) {
-    if (existing.organization_id === organization.id) {
-      return { status: "duplicate", name: existing.name };
-    }
-
-    if (existing.organization_id) {
-      return { status: "elsewhere" };
-    }
-
-    const { error } = await updateProfile(existing.id, {
-      organization_id: organization.id,
-      onboarding_complete: true,
-    });
+    const { error } = await addMembership(organization.id, existing.id);
 
     if (error) {
       return { status: "error", message: error };
+    }
+
+    // Their first team becomes the one they work in; someone already working
+    // in another team keeps it open and switches when they choose.
+    if (!existing.organization_id || !existing.onboarding_complete) {
+      const { error: activeError } = await updateProfile(existing.id, {
+        organization_id: existing.organization_id ?? organization.id,
+        onboarding_complete: true,
+      });
+
+      if (activeError) {
+        return { status: "error", message: activeError };
+      }
     }
 
     const emailSent = await sendInviteEmail({
@@ -90,6 +103,12 @@ export async function addMemberToOrganization(
 
   // The auth trigger created the profile; attach it and skip the account-type
   // step — the owner already chose for them.
+  const { error: memberError } = await addMembership(organization.id, created.user.id);
+
+  if (memberError) {
+    return { status: "error", message: memberError };
+  }
+
   const { error: attachError } = await admin
     .from("profiles")
     .update({
@@ -117,17 +136,28 @@ export async function addMemberToOrganization(
     : { status: "attached", name: displayName, emailSent: false };
 }
 
-/** Detach a member: their tasks stay theirs, assignments pointing at them go. */
+/**
+ * Take a member off one team: their tasks stay theirs, and that team's tasks
+ * assigned to them go back to unassigned. Their other teams are untouched.
+ */
 export async function removeMemberFromOrganization(
   memberId: string,
+  organizationId: string,
 ): Promise<{ error: string | null }> {
-  const admin = createAdminClient();
+  const { error } = await removeMembership(organizationId, memberId);
 
-  await admin.from("todos").update({ assignee_id: null }).eq("assignee_id", memberId);
+  if (error) {
+    return { error };
+  }
 
-  const { error } = await updateProfile(memberId, { organization_id: null });
+  await createAdminClient()
+    .from("todos")
+    .update({ assignee_id: null })
+    .eq("assignee_id", memberId)
+    .eq("organization_id", organizationId)
+    .neq("user_id", memberId);
 
-  return { error };
+  return { error: null };
 }
 
 async function sendInviteEmail(options: {

@@ -44,8 +44,8 @@ export async function canUseTeam(
 
 export async function countMembers(organizationId: string): Promise<number> {
   const { count, error } = await createAdminClient()
-    .from("profiles")
-    .select("id", { count: "exact", head: true })
+    .from("organization_members")
+    .select("user_id", { count: "exact", head: true })
     .eq("organization_id", organizationId);
 
   if (error) {

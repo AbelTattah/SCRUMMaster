@@ -68,9 +68,18 @@ export interface Organization {
   created_at: string;
 }
 
+/** A team the signed-in person belongs to (for the team switcher). */
+export interface OrganizationSummary {
+  id: string;
+  name: string;
+  owner_id: string;
+}
+
 export interface Todo {
   id: string;
   user_id: string;
+  /** The team the task belongs to (its content uses that team's key); null: personal. */
+  organization_id?: string | null;
   title: string;
   completed: boolean;
   start_time: string | null;
@@ -147,7 +156,10 @@ export interface CurrentUser {
   id: string;
   email: string;
   profile: Profile;
+  /** The active team: the one the person is working in right now. */
   organization: Organization | null;
+  /** Every team the person belongs to, the active one included. */
+  organizations?: OrganizationSummary[];
   isOwner: boolean;
   hasPassword: boolean;
 }
