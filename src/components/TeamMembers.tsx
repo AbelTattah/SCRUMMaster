@@ -68,15 +68,16 @@ export function TeamMembers({
     <>
       <form action={addMember} className="inline-form member-add">
         <label className="field">
-          <span>Email address</span>
+          <span>Email addresses (comma-separated)</span>
           <input
             className="input"
-            type="email"
+            type="text"
             name="email"
-            placeholder="teammate@example.com"
-            autoComplete="email"
+            placeholder="teammate@example.com, another@example.com"
+            autoComplete="off"
             required
           />
+          <span className="field-hint">Separate multiple addresses with commas.</span>
         </label>
         <AddMemberButton />
       </form>

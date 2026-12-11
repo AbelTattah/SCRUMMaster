@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { requireOnboardedUser } from "@/lib/auth";
 import { isMember } from "@/lib/data/memberships";
+import { parseEmails } from "@/lib/memberEmails";
 import { addMemberToOrganization, removeMemberFromOrganization } from "@/lib/members";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
@@ -44,42 +45,67 @@ export async function addMember(formData: FormData): Promise<void> {
     back("error", "Only the organization owner can add members.");
   }
 
-  const email = field(formData, "email").trim().toLowerCase();
+  const { emails, invalid } = parseEmails(field(formData, "email"));
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    back("error", "Enter a valid email address.");
+  if (invalid.length > 0) {
+    back("error", `Invalid email address: ${invalid[0]}.`);
   }
 
-  if (email === current.email.toLowerCase()) {
+  if (emails.length === 0) {
+    back("error", "Enter at least one email address.");
+  }
+
+  const self = current.email.toLowerCase();
+  const targets = emails.filter((email) => email !== self);
+
+  if (targets.length === 0) {
     back("error", "You already own this organization.");
   }
 
-  const result = await addMemberToOrganization(
-    current.organization,
-    current.profile.name,
-    email,
-  );
+  const added: string[] = [];
+  const duplicates: string[] = [];
+  const failed: string[] = [];
+
+  for (const email of targets) {
+    const result = await addMemberToOrganization(
+      current.organization,
+      current.profile.name,
+      email,
+    );
+
+    switch (result.status) {
+      case "invited":
+        added.push(`${email} (invited)`);
+        break;
+      case "attached":
+        added.push(
+          result.emailSent
+            ? result.name
+            : `${result.name} (added; invite email could not be sent)`,
+        );
+        break;
+      case "duplicate":
+        duplicates.push(email);
+        break;
+      default:
+        failed.push(`${email}: ${result.message}`);
+    }
+  }
 
   revalidatePath("/", "layout");
 
-  switch (result.status) {
-    case "invited":
-      back(
-        "notice",
-        `Invitation sent to ${email} — they set their password from the email.`,
-      );
-    case "attached":
-      back(
-        "notice",
-        result.emailSent
-          ? `${result.name} was added to the organization.`
-          : `${result.name} was added, but the invite email could not be sent — ask them to use “Forgot password”.`,
-      );
-    case "duplicate":
-      back("notice", `${result.name} is already a member of this organization.`);
-    default:
-      back("error", result.message);
+  const parts: string[] = [];
+  if (added.length > 0) {
+    parts.push(`Added ${added.length}: ${added.join(", ")}`);
   }
+  if (duplicates.length > 0) {
+    parts.push(`Already members: ${duplicates.join(", ")}`);
+  }
+  if (failed.length > 0) {
+    parts.push(`Failed: ${failed.join("; ")}`);
+  }
+
+  back(failed.length > 0 ? "error" : "notice", parts.join(". "));
 }
 
 /**
