@@ -7,10 +7,12 @@ export const metadata: Metadata = {
     "Download the Scrum Master desktop app for Windows, or use the web app and PWA. Free and open source.",
 };
 
+// Linux builds still ship from v2.1.0; the Windows installer is newer.
 const RELEASE_TAG = "v2.1.0";
-const EXE_NAME = "Scrum.Master.Setup.0.1.0.exe";
-const EXE_DISPLAY = "Scrum Master Setup 0.1.0.exe";
-const EXE_URL = `https://github.com/AbelTattah/SCRUMMaster/releases/download/${RELEASE_TAG}/${EXE_NAME}`;
+const WINDOWS_RELEASE_TAG = "v2.2.0";
+const EXE_NAME = "Scrum.Master.Setup.0.2.0.exe";
+const EXE_DISPLAY = "Scrum Master Setup 0.2.0.exe";
+const EXE_URL = `https://github.com/AbelTattah/SCRUMMaster/releases/download/${WINDOWS_RELEASE_TAG}/${EXE_NAME}`;
 const APPIMAGE_NAME = "Scrum.Master-0.1.0.AppImage";
 const APPIMAGE_DISPLAY = "Scrum Master-0.1.0.AppImage";
 const APPIMAGE_URL = `https://github.com/AbelTattah/SCRUMMaster/releases/download/${RELEASE_TAG}/${APPIMAGE_NAME}`;
@@ -62,7 +64,7 @@ export default function DownloadsPage() {
             <h2 className="mt-4 text-lg font-semibold text-neutral-900 dark:text-white">Windows desktop</h2>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
               Offline-first native app. Bundled server, sticky notes, notifications.
-              Installer: <code className="text-xs">{EXE_DISPLAY}</code> (118 MB).
+              Installer: <code className="text-xs">{EXE_DISPLAY}</code> (129 MB).
             </p>
             <a
               href={EXE_URL}
