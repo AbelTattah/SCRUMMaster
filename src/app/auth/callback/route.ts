@@ -1,5 +1,4 @@
-import { NextResponse } from "next/server";
-
+import { localRedirect } from "@/lib/localRedirect";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/utils";
 
@@ -13,17 +12,14 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (!error) {
-      const response = NextResponse.redirect(new URL(next, url.origin));
+      const response = localRedirect(next);
       // Guest mode wins over a real session, so signing in has to end it.
       response.cookies.delete("scrum-guest");
       return response;
     }
   }
 
-  return NextResponse.redirect(
-    new URL(
-      `/login?error=${encodeURIComponent("That sign-in link is no longer valid. Please try again.")}`,
-      url.origin,
-    ),
+  return localRedirect(
+    `/login?error=${encodeURIComponent("That sign-in link is no longer valid. Please try again.")}`,
   );
 }
