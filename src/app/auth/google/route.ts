@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { siteUrl } from "@/lib/env";
+import { localRedirect } from "@/lib/localRedirect";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
-export async function GET(request: Request) {
+export async function GET() {
   const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
@@ -13,11 +14,8 @@ export async function GET(request: Request) {
   });
 
   if (error || !data.url) {
-    return NextResponse.redirect(
-      new URL(
-        `/login?error=${encodeURIComponent("Google sign-in is not available right now.")}`,
-        request.url,
-      ),
+    return localRedirect(
+      `/login?error=${encodeURIComponent("Google sign-in is not available right now.")}`,
     );
   }
 
