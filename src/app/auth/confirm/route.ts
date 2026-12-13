@@ -1,5 +1,4 @@
-import { NextResponse } from "next/server";
-
+import { localRedirect } from "@/lib/localRedirect";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/utils";
 
@@ -17,14 +16,11 @@ export async function GET(request: Request) {
     });
 
     if (!error) {
-      return NextResponse.redirect(new URL(next, url.origin));
+      return localRedirect(next);
     }
   }
 
-  return NextResponse.redirect(
-    new URL(
-      `/login?error=${encodeURIComponent("That reset link is invalid or has expired. Request a new one.")}`,
-      url.origin,
-    ),
+  return localRedirect(
+    `/login?error=${encodeURIComponent("That reset link is invalid or has expired. Request a new one.")}`,
   );
 }
