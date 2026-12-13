@@ -1,0 +1,197 @@
+/* Motion for the marketing landing page. Everything is prefixed lp- so it can't
+   leak into the app, and none of it runs for people who ask for less motion. */
+
+.lp-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 60;
+  height: 3px;
+  transform: scaleX(0);
+  transform-origin: left;
+  background: linear-gradient(90deg, #21005d, #7c4dff, #ffc61a);
+  pointer-events: none;
+}
+
+.lp-header {
+  transition: background-color 0.3s, box-shadow 0.3s, backdrop-filter 0.3s;
+}
+
+.lp[data-scrolled] .lp-header {
+  background: rgb(241 242 247 / 0.85);
+  box-shadow: 0 8px 24px -16px rgb(33 0 93 / 0.35);
+  backdrop-filter: blur(12px);
+}
+
+[data-theme="dark"] .lp[data-scrolled] .lp-header {
+  background: rgb(10 10 10 / 0.85);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* First screen: plays without waiting for any script. */
+  .lp-rise {
+    animation: lp-up 0.9s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms) both;
+  }
+
+  /* The hero's three boxes: each lands, then its tick is drawn. */
+  .lp-tickbox {
+    animation: lp-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) var(--d, 0ms) both;
+  }
+
+  .lp-tick {
+    stroke-dasharray: 1;
+    animation: lp-draw 0.35s ease-out var(--d, 0ms) both;
+  }
+
+  .lp-shine {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+  }
+
+  .lp-shine::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 40%;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.35), transparent);
+    animation: lp-shine 4.5s ease-in-out 1.5s infinite both;
+  }
+
+  .lp-beam {
+    animation: lp-beam 3.5s ease-in-out infinite alternate;
+  }
+
+  .lp-float {
+    animation: lp-float 6s ease-in-out var(--d, 0ms) infinite;
+  }
+
+  .lp-glow {
+    animation: lp-glow 7s ease-in-out infinite;
+  }
+
+  .lp-rays {
+    animation: lp-rays 2.6s ease-in-out var(--d, 0ms) infinite;
+  }
+
+  .lp-sway {
+    animation: lp-sway 5s ease-in-out infinite;
+  }
+
+  /* The hero screen leans back and straightens as you scroll. */
+  .lp-tilt {
+    transform: perspective(1400px) rotateX(var(--tilt, 11deg)) scale(var(--tilt-scale, 0.955));
+    transform-origin: 50% 0;
+  }
+
+  /* Revealed on scroll. Hidden only once the script is there to show them. */
+  .lp[data-ready] [data-reveal] {
+    opacity: 0;
+  }
+
+  .lp[data-ready] [data-reveal][data-shown] {
+    animation: lp-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms) both;
+  }
+
+  .lp[data-ready] [data-reveal="side"][data-shown] {
+    animation-name: lp-side;
+  }
+
+  .lp[data-ready] [data-reveal="wipe"][data-shown] {
+    animation: lp-wipe 1.4s cubic-bezier(0.22, 1, 0.36, 1) var(--d, 0ms) both;
+  }
+
+  .lp[data-ready] [data-reveal="pop"][data-shown] {
+    animation-name: lp-pop;
+  }
+
+  /* The monitor turns through the three views. The first one is always there
+     underneath, the other two fade in over it. */
+  .lp-slide-2 {
+    animation: lp-slide-2 15s ease-in-out infinite;
+  }
+
+  .lp-slide-3 {
+    animation: lp-slide-3 15s ease-in-out infinite;
+  }
+
+  .lp details[open] > p {
+    animation: lp-up 0.35s ease-out both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-slide-2,
+  .lp-slide-3,
+  .lp-beam {
+    display: none;
+  }
+}
+
+@keyframes lp-up {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes lp-side {
+  from { opacity: 0; transform: translateX(-24px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes lp-pop {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes lp-wipe {
+  from { opacity: 1; clip-path: inset(0 0 100% 0); }
+  to { opacity: 1; clip-path: inset(0 0 0 0); }
+}
+
+@keyframes lp-draw {
+  from { stroke-dashoffset: 1; opacity: 0; }
+  1% { opacity: 1; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+
+@keyframes lp-shine {
+  0%, 70% { transform: translateX(-120%) skewX(-20deg); }
+  100% { transform: translateX(320%) skewX(-20deg); }
+}
+
+@keyframes lp-beam {
+  from { transform: translateX(-80%); }
+  to { transform: translateX(80%); }
+}
+
+@keyframes lp-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes lp-glow {
+  0%, 100% { opacity: 0.45; transform: scale(0.98); }
+  50% { opacity: 0.9; transform: scale(1.03); }
+}
+
+@keyframes lp-rays {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
+@keyframes lp-sway {
+  0%, 100% { transform: rotate(-2deg); }
+  50% { transform: rotate(4deg); }
+}
+
+@keyframes lp-slide-2 {
+  0%, 32% { opacity: 0; }
+  34%, 65% { opacity: 1; }
+  67%, 100% { opacity: 0; }
+}
+
+@keyframes lp-slide-3 {
+  0%, 65% { opacity: 0; }
+  67%, 98% { opacity: 1; }
+  100% { opacity: 0; }
+}
