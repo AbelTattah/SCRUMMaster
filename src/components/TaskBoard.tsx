@@ -59,6 +59,8 @@ interface TaskBoardProps {
   guestMode?: boolean;
   /** Filter to a specific sprint (null = product backlog / all). */
   sprintId?: string | null;
+  /** Show only this view, without the switcher or the remembered choice. */
+  fixedView?: ViewKey;
 }
 
 export type ViewKey = "list" | "board" | "calendar";
@@ -101,6 +103,7 @@ export function TaskBoard({
   emptyHint,
   guestMode,
   sprintId,
+  fixedView,
 }: TaskBoardProps) {
   const router = useRouter();
   const linkedTask = useSearchParams().get("task");
@@ -110,7 +113,8 @@ export function TaskBoard({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [localQ, setLocalQ] = useState("");
   const [listPage, setListPage] = useState(1);
-  const [view, setView] = useState<ViewKey>("list");
+  const [chosenView, setView] = useState<ViewKey>("list");
+  const view = fixedView ?? chosenView;
   const [controls, setControls] = useState<Controls>(DEFAULT_CONTROLS);
   const [opened, setOpened] = useState<{ id: string; focusBlocker: boolean } | null>(null);
   const [selecting, setSelecting] = useState(false);
@@ -170,6 +174,8 @@ export function TaskBoard({
   }, [scope, guestMode]);
 
   function changeView(next: ViewKey) {
+    if (fixedView) return;
+
     setView(next);
     setSelecting(false);
     setSelected(new Set());
@@ -300,19 +306,21 @@ export function TaskBoard({
 
       {booted ? (
         <div className="toolbar">
-          <div className="view-switch" role="group" aria-label="View">
-            {VIEWS.map((entry, index) => (
-              <button
-                type="button"
-                key={entry.key}
-                aria-pressed={view === entry.key}
-                title={`${entry.label} view (${index + 1})`}
-                onClick={() => changeView(entry.key)}
-              >
-                {entry.label}
-              </button>
-            ))}
-          </div>
+          {fixedView ? null : (
+            <div className="view-switch" role="group" aria-label="View">
+              {VIEWS.map((entry, index) => (
+                <button
+                  type="button"
+                  key={entry.key}
+                  aria-pressed={view === entry.key}
+                  title={`${entry.label} view (${index + 1})`}
+                  onClick={() => changeView(entry.key)}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <input
             className="toolbar-search"

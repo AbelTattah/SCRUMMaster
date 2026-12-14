@@ -121,6 +121,7 @@ export function CommandPalette() {
     { id: "calendar", label: "Show calendar view", hint: "3", run: () => showView("calendar") },
     { id: "home", label: "Go to all tasks", hint: "Go", run: go("/") },
     { id: "today", label: "Go to today", hint: "Go", run: go("/?page=today") },
+    { id: "calendar-page", label: "Go to calendar", hint: "Go", run: go("/calendar") },
     { id: "sprints", label: "Go to sprints", hint: "Go", run: go("/sprints") },
     { id: "reports", label: "Go to reports", hint: "Go", run: go("/reports") },
     { id: "settings", label: "Go to settings", hint: "Go", run: go("/settings") },

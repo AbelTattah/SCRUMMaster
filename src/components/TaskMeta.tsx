@@ -1,6 +1,6 @@
 "use client";
 
-import { dueInfo, parseDetails, priorityLabel } from "@/lib/taskModel";
+import { dueInfo, parseDetails, priorityLabel, repeatLabel } from "@/lib/taskModel";
 import type { TeamTodo } from "@/lib/types";
 
 type MetaTodo = Pick<TeamTodo, "priority" | "details" | "due_date" | "completed">;
@@ -31,6 +31,16 @@ export function TaskMeta({ todo, maxLabels = 2 }: { todo: MetaTodo; maxLabels?: 
   return (
     <>
       <PriorityFlag value={todo.priority} />
+
+      {details.repeat ? (
+        <span
+          className="meta-count"
+          title={`Repeats: ${repeatLabel(details.repeat)}`}
+          aria-label={`Repeats: ${repeatLabel(details.repeat)}`}
+        >
+          ↻
+        </span>
+      ) : null}
 
       {details.checklist.length ? (
         <span className="meta-count" title="Checklist progress">

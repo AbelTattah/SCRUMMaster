@@ -22,10 +22,12 @@ import {
   normalizeLabels,
   parseDetails,
   PRIORITIES,
+  REPEATS,
   serializeDetails,
   STATUSES,
   statusOf,
   type StatusKey,
+  type Repeat,
   type TaskDetails,
 } from "@/lib/taskModel";
 import type { Assignee, Sprint, TeamTodo } from "@/lib/types";
@@ -405,6 +407,28 @@ export function TaskModal({
                   </div>
                 ) : null}
               </div>
+
+              <label className="task-modal-wide">
+                <span>Repeats</span>
+                <select
+                  value={details.repeat ?? ""}
+                  disabled={!canManage}
+                  onChange={(event) => {
+                    const repeat = (event.target.value || undefined) as Repeat | undefined;
+                    saveDetails({ ...details, repeat, repeatDay: undefined });
+                    // A series needs a date to count from.
+                    if (repeat && !todo.due_date) void save({ due_date: dateKey(today) });
+                  }}
+                >
+                  <option value="">Never</option>
+                  {REPEATS.map((entry) => (
+                    <option key={entry.value} value={entry.value}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </select>
+                {details.repeat ? <small>Completing this task creates the next one.</small> : null}
+              </label>
 
               <label>
                 <span>Starts</span>

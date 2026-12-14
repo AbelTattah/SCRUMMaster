@@ -7,7 +7,8 @@ import { requireOnboardedUser } from "@/lib/auth";
 import { isMember } from "@/lib/data/memberships";
 import { parseEmails } from "@/lib/memberEmails";
 import { addMemberToOrganization, removeMemberFromOrganization } from "@/lib/members";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { sendEmailChangeLink } from "@/lib/emailChange";
+import { createAdminClient, hasAdminKey } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
   findProfileByEmail,
@@ -54,31 +55,45 @@ export async function updateProfileAction(formData: FormData): Promise<void> {
     back("/account", "error", "Please enter a valid email address.");
   }
 
-  const existing = await findProfileByEmail(email);
+  const currentEmail = current.email.toLowerCase();
+  const emailChanged = email !== currentEmail;
 
-  if (existing && existing.id !== current.id) {
-    back("/account", "error", "That email is already registered to another account.");
-  }
+  if (emailChanged) {
+    if (!hasAdminKey()) {
+      back("/account", "error", "Change your email on the Scrum Master website.");
+    }
 
-  if (email !== current.profile.email.toLowerCase()) {
-    const { error } = await createAdminClient().auth.admin.updateUserById(current.id, {
-      email,
-      email_confirm: true,
-    });
+    const existing = await findProfileByEmail(email);
 
-    if (error) {
-      back("/account", "error", error.message);
+    if (existing && existing.id !== current.id) {
+      back("/account", "error", "That email is already registered to another account.");
     }
   }
 
-  const { error } = await updateProfile(current.id, { name, email });
+  const { error } = await updateProfile(current.id, { name });
 
   if (error) {
     back("/account", "error", error);
   }
 
   revalidatePath("/", "layout");
-  back("/account", "notice", "Profile updated.");
+
+  if (!emailChanged) {
+    back("/account", "notice", "Profile updated.");
+  }
+
+  // The new address is not stored until its owner opens this link.
+  const result = await sendEmailChangeLink({ userId: current.id, from: currentEmail, to: email });
+
+  if (!result.ok) {
+    back("/account", "error", `The confirmation email could not be sent: ${result.error}`);
+  }
+
+  back(
+    "/account",
+    "notice",
+    `Check your inbox: we sent a confirmation link to ${email}. Your email stays ${currentEmail} until you confirm it.`,
+  );
 }
 
 export async function updateAvatar(formData: FormData): Promise<void> {

@@ -44,6 +44,7 @@ export function IconRail({ counts, isGuest }: { counts: Counts; isGuest?: boolea
       active: onHome && page === "completed",
       badge: counts.completed,
     },
+    { icon: "calendar", label: "Calendar", href: "/calendar", active: pathname.startsWith("/calendar") },
     { icon: "sprint", label: "Sprints", href: "/sprints", active: pathname.startsWith("/sprints") },
     { icon: "report", label: "Reports", href: "/reports", active: pathname.startsWith("/reports") },
   ];

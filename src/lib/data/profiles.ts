@@ -22,7 +22,7 @@ export async function findProfileByEmail(email: string): Promise<Profile | null>
 
 export async function updateProfile(
   id: string,
-  values: Partial<Pick<Profile, "name" | "email" | "avatar_url" | "organization_id" | "onboarding_complete">>,
+  values: Partial<Pick<Profile, "name" | "avatar_url" | "organization_id" | "onboarding_complete">>,
 ): Promise<{ error: string | null }> {
   // Membership is blocked for user sessions by a database trigger, so those
   // writes use the service role. Callers must have authorized them first.
@@ -110,11 +110,15 @@ export async function listMembers(organizationId: string, ownerId: string): Prom
     .sort((a, b) => Number(b.is_owner) - Number(a.is_owner) || a.name.localeCompare(b.name));
 }
 
+/**
+ * Everyone with email or browser alerts on. The digest has no signed-in user,
+ * so row level security would hide every account from a session client.
+ */
 export async function notificationRecipients(): Promise<Profile[]> {
-  const { data } = await (await createServerSupabaseClient())
+  const { data } = await createAdminClient()
     .from("profiles")
     .select("*")
-    .eq("notify_email", true)
+    .or("notify_email.eq.true,notify_browser.eq.true")
     .order("created_at", { ascending: true });
 
   return (data ?? []) as Profile[];

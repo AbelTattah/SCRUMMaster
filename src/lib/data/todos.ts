@@ -1,5 +1,7 @@
 import { cache } from "react";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { isMember, listMemberIds } from "@/lib/data/memberships";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isActive } from "@/lib/taskModel";
@@ -27,8 +29,10 @@ export async function listTodos(
   userId: string,
   page: PageFilter = "home",
   query = "",
+  /** For jobs with no signed-in session; the query stays limited to this user. */
+  db?: SupabaseClient,
 ): Promise<Todo[]> {
-  let request = (await createServerSupabaseClient())
+  let request = (db ?? (await createServerSupabaseClient()))
     .from("todos")
     .select("*")
     .or(visibleTo(userId));
@@ -129,8 +133,12 @@ export async function findManagedTodo(
 
 
 /** How many todos this user *created* since a point in time (nudge logic). */
-export async function countTodosCreatedSince(userId: string, since: Date): Promise<number> {
-  const { count } = await (await createServerSupabaseClient())
+export async function countTodosCreatedSince(
+  userId: string,
+  since: Date,
+  db?: SupabaseClient,
+): Promise<number> {
+  const { count } = await (db ?? (await createServerSupabaseClient()))
     .from("todos")
     .select("id", { count: "exact", head: true })
     .eq("user_id", userId)

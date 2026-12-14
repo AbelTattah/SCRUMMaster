@@ -38,7 +38,15 @@ import {
   readingKeys,
   UNLOCK_EVENT,
 } from "@/lib/keys";
-import { asPriority, isDateKey, parseDetails, serializeDetails } from "@/lib/taskModel";
+import {
+  asPriority,
+  dateKey,
+  isDateKey,
+  nextDueDate,
+  parseDetails,
+  serializeDetails,
+  type TaskDetails,
+} from "@/lib/taskModel";
 import type { TeamTodo, Sprint } from "@/lib/types";
 
 export interface InlineResult {
@@ -414,8 +422,25 @@ export async function createTodoLocal(draft: {
 }
 
 /**
- * Import tasks from a data-export JSON file. The export contains decrypted
- * rows; here they are re-encrypted with the current account's content key (or
+ * A stable task id for a calendar entry, so importing it again is a no-op. It
+ * includes the account: two people can hold the same meeting invitation.
+ */
+async function calendarTaskId(userId: string, uid: string): Promise<string> {
+  const bytes = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${userId}:${uid}`)),
+  ).slice(0, 16);
+
+  bytes[6] = (bytes[6] & 0x0f) | 0x80; // version 8: hash-derived
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * Import tasks from a data-export JSON file or a calendar. They arrive as plain
+ * rows; here they are encrypted with the current account's content key (or
  * kept plaintext for guests) before entering the local mirror, so the normal
  * offline/outbox pipeline syncs them exactly like any other task.
  *
@@ -440,14 +465,22 @@ export async function importTodosLocal(rows: Array<Record<string, unknown>>): Pr
   for (const raw of rows) {
     const title = typeof raw.title === "string" ? raw.title.trim() : "";
 
-    if (!title || title.length > 200 || seen.has(title.toLowerCase())) {
+    // The same title on another date or time is a different task.
+    const signature = JSON.stringify([title.toLowerCase(), raw.due_date, raw.start_time]);
+
+    if (!title || title.length > 200 || seen.has(signature)) {
       skipped += 1;
       continue;
     }
-    seen.add(title.toLowerCase());
+    seen.add(signature);
 
     const blocker = typeof raw.blocker === "string" ? raw.blocker.trim().slice(0, 500) : "";
-    const existingId = typeof raw.id === "string" ? raw.id : "";
+    const existingId =
+      typeof raw.id === "string"
+        ? raw.id
+        : typeof raw.ics_uid === "string"
+          ? await calendarTaskId((await viewerOrFail()).id, raw.ics_uid)
+          : "";
     const duplicate = existingId ? Boolean(await getTodo(existingId)) : false;
 
     if (duplicate) {
@@ -616,6 +649,94 @@ export async function setBlockerLocal(id: string, blocker: string): Promise<Inli
   return { error: null };
 }
 
+/**
+ * Keep a repeating series going. Completing a task creates the next one;
+ * reopening it takes that one back, unless it has been completed since.
+ */
+async function rollRepeat(id: string): Promise<void> {
+  const task = await getTodo(id);
+  const isGuest = guestViewer();
+  // The series stays in the task's team, under that team's key.
+  const key = isGuest ? null : keyForRow(task);
+
+  if (!task?.details || (!isGuest && !key)) {
+    return;
+  }
+
+  const team = isGuest ? null : teamOf(task);
+
+  const details = parseDetails(await decryptText(task.details));
+  const next = details.spawned ? await getTodo(details.spawned) : undefined;
+
+  if (!task.completed) {
+    if (next && !next.tombstone && !next.completed) {
+      await deleteTodoLocal(next.id);
+    }
+    return;
+  }
+
+  if (!details.repeat) {
+    return;
+  }
+
+  if (next) {
+    // Reopened and finished again before the removal was sent.
+    if (next.tombstone) await undoDeleteLocal(next.id);
+    return;
+  }
+
+  const store = async (value: TaskDetails) => {
+    const plain = serializeDetails(value);
+
+    return plain && !isGuest ? encryptField(key!, plain) : plain;
+  };
+
+  const title = await decryptText(task.title);
+
+  if (title === UNREADABLE) {
+    return;
+  }
+
+  const due = nextDueDate(task.due_date, details.repeat, dateKey(new Date()), details.repeatDay);
+  const me = await viewerOrFail();
+  const nextId = crypto.randomUUID();
+
+  await applyUpsert(
+    nextId,
+    {
+      organization_id: team,
+      title: isGuest ? title : await encryptField(key!, title),
+      blocker: null,
+      completed: false,
+      due_date: due,
+      start_time: task.start_time,
+      end_time: task.end_time,
+      // Finishing someone else's task must not move the series to you.
+      assignee_id: task.assignee_id ?? (task.user_id === me.id ? null : task.user_id),
+      sprint_id: null,
+      story_points: task.story_points,
+      priority: task.priority ?? null,
+      status: "todo",
+      details: await store({
+        ...details,
+        spawned: undefined,
+        repeatDay:
+          details.repeat === "monthly" || details.repeat === "yearly"
+            ? (details.repeatDay ?? Number((task.due_date ?? due).slice(8, 10)))
+            : undefined,
+        checklist: details.checklist.map((item) => ({ ...item, done: false })),
+        // Files belong to the finished task.
+        attachments: [],
+      }),
+    },
+    { assignee_name: task.assignee_name, assignee_avatar: task.assignee_avatar },
+  );
+  await applyUpsert(id, {
+    organization_id: team,
+    details: await store({ ...details, spawned: nextId }),
+  });
+}
+
 /** Tick a task off (or back on) — full-state so the push is idempotent. */
 export async function toggleTodoLocal(id: string, completed: boolean): Promise<InlineResult> {
   const existing = await getTodo(id);
@@ -633,6 +754,7 @@ export async function toggleTodoLocal(id: string, completed: boolean): Promise<I
     end_time: existing.end_time,
     assignee_id: existing.assignee_id,
   });
+  if (completed !== existing.completed) await rollRepeat(id);
   await flush();
 
   return { error: null };
@@ -708,6 +830,9 @@ export async function patchTodoLocal(
   if (patch.completed) next.blocker = null;
 
   await applyUpsert(id, next, display);
+  if (patch.completed !== undefined && patch.completed !== existing.completed) {
+    await rollRepeat(id);
+  }
   void flush();
 
   return { error: null, id };
