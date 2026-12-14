@@ -45,7 +45,9 @@ describe("utils", () => {
       expect(isUuid("123e4567-e89b-12d3-a456-426614174000")).toBe(true);
       expect(isUuid("123E4567-E89B-12D3-A456-426614174000")).toBe(true);
       expect(isUuid("not-a-uuid")).toBe(false);
-      expect(isUuid("123e4567-e89b-62d3-a456-426614174000")).toBe(false); // invalid version
+      expect(isUuid("123e4567-e89b-92d3-a456-426614174000")).toBe(false); // invalid version
+      // Imported calendar events use hash-derived (version 8) ids.
+      expect(isUuid("123e4567-e89b-82d3-a456-426614174000")).toBe(true);
       expect(isUuid("")).toBe(false);
     });
   });
