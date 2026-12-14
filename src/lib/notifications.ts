@@ -1,7 +1,7 @@
 import type { NotificationItem, NotificationKind, Profile, Todo } from "@/lib/types";
 import { renderEmail, type EmailSummaryRow, type EmailTone } from "@/lib/emailLayout";
 import { siteUrl } from "@/lib/env";
-import { dateKey, formatMinutes, formatTime, normalizeTime, nowMinutes } from "@/lib/time";
+import { dateKey, formatDayShort, formatMinutes, formatTime, normalizeTime, nowMinutes } from "@/lib/time";
 
 /** Lead-time choices offered on the settings page (minutes). */
 export const NOTIFICATION_LEAD_OPTIONS = [5, 10, 15, 30, 60, 120] as const;
@@ -19,6 +19,8 @@ export function notificationLeadMinutes(profile: Pick<Profile, "notify_lead_minu
 export interface BuildOptions {
   /** Minutes since midnight in the app timezone. */
   now?: number;
+  /** "YYYY-MM-DD" in the app timezone. */
+  today?: string;
 }
 
 /**
@@ -26,17 +28,24 @@ export interface BuildOptions {
  *
  * Each todo produces at most one item — the most urgent state wins:
  *   blocker   a blocker was recorded on the task (needs help)
- *   overdue   still open and its end time has passed
+ *   overdue   still open after its due date, or its end time today
  *   reminder  starting within the lead window, or under way
- *   upcoming  later today
+ *   upcoming  later today, or due today with no time
+ *
+ * Times belong to the due date, so a task due on a later day says nothing
+ * unless it is blocked. Without a due date, times mean today.
  */
 export function buildNotifications(
-  todos: Pick<Todo, "id" | "title" | "completed" | "start_time" | "end_time" | "blocker">[],
+  todos: Pick<
+    Todo,
+    "id" | "title" | "completed" | "start_time" | "end_time" | "blocker" | "due_date"
+  >[],
   leadMinutes: number,
   options: BuildOptions = {},
 ): Omit<NotificationItem, "read" | "emailed">[] {
   const now = options.now ?? nowMinutes();
   const lead = Math.max(0, leadMinutes);
+  const today = options.today ?? dateKey();
   const items: Omit<NotificationItem, "read" | "emailed">[] = [];
 
   for (const todo of todos) {
@@ -66,12 +75,36 @@ export function buildNotifications(
       continue;
     }
 
+    const due = todo.due_date ?? null;
+
+    if (due && due > today) {
+      continue;
+    }
+
+    // Rescheduling a task must be able to raise it again.
+    const keyFor = (kind: NotificationKind) =>
+      due ? `todo:${todo.id}:${kind}:${due}` : `todo:${todo.id}:${kind}`;
+
+    if (due && due < today) {
+      items.push({
+        key: keyFor("overdue"),
+        kind: "overdue",
+        todo_id: todo.id,
+        title,
+        detail: `Was due ${formatDayShort(due)}`,
+        start_time: startTime,
+        end_time: endTime,
+        sort: -1,
+      });
+      continue;
+    }
+
     const start = startTime ? toMinutes(startTime) : null;
     const end = endTime ? toMinutes(endTime) : null;
 
     if (end !== null && end < now) {
       items.push({
-        key: `todo:${todo.id}:overdue`,
+        key: keyFor("overdue"),
         kind: "overdue",
         todo_id: todo.id,
         title,
@@ -84,6 +117,18 @@ export function buildNotifications(
     }
 
     if (start === null) {
+      if (due) {
+        items.push({
+          key: keyFor("upcoming"),
+          kind: "upcoming",
+          todo_id: todo.id,
+          title,
+          detail: "Due today",
+          start_time: startTime,
+          end_time: endTime,
+          sort: 24 * 60,
+        });
+      }
       continue;
     }
 
@@ -96,7 +141,7 @@ export function buildNotifications(
             : `Started at ${formatTime(startTime!)}`;
 
       items.push({
-        key: `todo:${todo.id}:reminder`,
+        key: keyFor("reminder"),
         kind: "reminder",
         todo_id: todo.id,
         title,
@@ -109,7 +154,7 @@ export function buildNotifications(
     }
 
     items.push({
-      key: `todo:${todo.id}:upcoming`,
+      key: keyFor("upcoming"),
       kind: "upcoming",
       todo_id: todo.id,
       title,

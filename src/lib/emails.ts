@@ -32,6 +32,34 @@ export function passwordResetEmail(options: { name: string; link: string }): Ema
   };
 }
 
+export function emailChangeEmail(options: {
+  currentEmail: string;
+  newEmail: string;
+  link: string;
+}): EmailBody {
+  const { currentEmail, newEmail, link } = options;
+  const request = `Someone asked to change the email on the Scrum Master account ${currentEmail} to ${newEmail}.`;
+  const ignore = "If this was not you, ignore this email and nothing will change.";
+
+  return {
+    subject: "Confirm your new Scrum Master email",
+    text:
+      "Hello,\n\n" +
+      `${request}\n\n` +
+      `Open this link within an hour to confirm it:\n${link}\n\n` +
+      `${ignore}\n\nScrum Master`,
+    html: renderEmail({
+      preheader: "Confirm this address to finish changing your email.",
+      heading: "Confirm your new email",
+      greeting: "Hello,",
+      paragraphs: [request, "The link works for one hour."],
+      action: { label: "Confirm new email", url: link },
+      showActionUrl: true,
+      note: ignore,
+    }),
+  };
+}
+
 export function inviteEmail(options: {
   name: string;
   organizationName: string;

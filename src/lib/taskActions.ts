@@ -108,7 +108,11 @@ export async function duplicateTask(todo: TeamTodo): Promise<void> {
   const result = await createTodoLocal({
     title: `${todo.title.slice(0, 192)} (copy)`,
     // Files belong to the original task and are not copied.
-    details: serializeDetails({ ...parseDetails(todo.details), attachments: [] }),
+    details: serializeDetails({
+      ...parseDetails(todo.details),
+      attachments: [],
+      spawned: undefined,
+    }),
     due_date: todo.due_date,
     priority: todo.priority,
     sprint_id: todo.sprint_id,

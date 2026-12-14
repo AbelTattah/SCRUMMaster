@@ -17,7 +17,7 @@ import { drainBeforeSignOut } from "@/lib/sync";
 import type { Counts, CurrentUser, NotificationItem, PageFilter } from "@/lib/types";
 import { avatarUrl } from "@/lib/utils";
 
-type AppView = "home" | "team" | "account" | "settings" | "notifications" | "reports" | "today" | "backlog" | "sprints" | "support";
+type AppView = "home" | "team" | "account" | "settings" | "notifications" | "reports" | "today" | "backlog" | "sprints" | "calendar" | "support";
 
 function hrefs(page: PageFilter, q: string) {
   const search = q ? `&q=${encodeURIComponent(q)}` : "";
@@ -45,6 +45,7 @@ function activeState(view: AppView, page: PageFilter) {
     team: view === "team",
     reports: view === "reports",
     sprints: view === "sprints",
+    calendar: view === "calendar",
     profile: view === "account",
     settings: view === "settings",
     support: view === "support",
@@ -74,6 +75,8 @@ function useLocation() {
               ? "reports"
               : pathname === "/sprints"
                 ? "sprints"
+                : pathname === "/calendar"
+                  ? "calendar"
                 : pathname === "/support"
                   ? "support"
                   : "home";
@@ -167,6 +170,15 @@ export function Sidebar({
 
       <nav className="nav nav--workspace" aria-label="Workspace">
         <p className="nav-section-label">Workspace</p>
+        <Link
+          className={`nav-item${active.calendar ? " is-active" : ""}`}
+          href="/calendar"
+          aria-current={active.calendar ? "page" : undefined}
+        >
+          <Icon name="calendar" />
+          <span className="nav-label">Calendar</span>
+        </Link>
+
         <Link
           className={`nav-item${active.reports ? " is-active" : ""}`}
           href={links.reports}
@@ -324,6 +336,17 @@ export function Tabbar({ user, counts, isGuest }: { user: CurrentUser; counts: C
           <Icon name="today" />
         </span>
         <span className="tab-label">Today</span>
+      </Link>
+
+      <Link
+        className={`tab${active.calendar ? " is-active" : ""}`}
+        href="/calendar"
+        aria-current={active.calendar ? "page" : undefined}
+      >
+        <span className="tab-icon">
+          <Icon name="calendar" />
+        </span>
+        <span className="tab-label">Calendar</span>
       </Link>
 
       <Link

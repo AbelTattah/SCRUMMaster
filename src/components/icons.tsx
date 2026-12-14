@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 export type IconName =
   | "home"
   | "today"
+  | "calendar"
   | "backlog"
   | "completed"
   | "in-progress"
@@ -41,6 +42,13 @@ const paths: Record<IconName, ReactNode> = {
       <line x1="16" x2="16" y1="2" y2="6" />
       <line x1="8" x2="8" y1="2" y2="6" />
       <line x1="3" x2="21" y1="10" y2="10" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+      <rect x="13" y="14" width="4" height="4" rx="0.5" />
     </>
   ),
   backlog: (

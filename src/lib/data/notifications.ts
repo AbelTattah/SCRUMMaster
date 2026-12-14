@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { buildNotifications, notificationLeadMinutes } from "@/lib/notifications";
 import { listTodos } from "@/lib/data/todos";
@@ -11,6 +13,7 @@ import type { NotificationItem, Profile } from "@/lib/types";
 async function withState(
   userId: string,
   items: Omit<NotificationItem, "read" | "emailed">[],
+  db?: SupabaseClient,
 ): Promise<NotificationItem[]> {
   if (items.length === 0) {
     return [];
@@ -18,7 +21,7 @@ async function withState(
 
   const keys = [...new Set(items.map((item) => item.key))];
 
-  const { data } = await (await createServerSupabaseClient())
+  const { data } = await (db ?? (await createServerSupabaseClient()))
     .from("notification_state")
     .select("notification_key,read_at,emailed_at")
     .eq("user_id", userId)
@@ -47,11 +50,12 @@ async function withState(
 
 export async function notificationsForUser(
   user: Pick<Profile, "id" | "notify_lead_minutes">,
+  db?: SupabaseClient,
 ): Promise<NotificationItem[]> {
-  const todos = await listTodos(user.id);
+  const todos = await listTodos(user.id, "home", "", db);
   const items = buildNotifications(todos, notificationLeadMinutes(user));
 
-  return withState(user.id, items);
+  return withState(user.id, items, db);
 }
 
 export async function unreadNotificationCount(
@@ -121,14 +125,33 @@ export async function markAllNotificationsRead(
   return error ? 0 : unread.length;
 }
 
-export async function markNotificationsEmailed(userId: string, keys: string[]): Promise<void> {
+export async function wasEmailed(
+  userId: string,
+  key: string,
+  db?: SupabaseClient,
+): Promise<boolean> {
+  const { data } = await (db ?? (await createServerSupabaseClient()))
+    .from("notification_state")
+    .select("emailed_at")
+    .eq("user_id", userId)
+    .eq("notification_key", key)
+    .maybeSingle<{ emailed_at: string | null }>();
+
+  return Boolean(data?.emailed_at);
+}
+
+export async function markNotificationsEmailed(
+  userId: string,
+  keys: string[],
+  db?: SupabaseClient,
+): Promise<void> {
   const unique = [...new Set(keys)];
 
   if (unique.length === 0) {
     return;
   }
 
-  const admin = await createServerSupabaseClient();
+  const admin = db ?? (await createServerSupabaseClient());
 
   const { data: alreadySent } = await admin
     .from("notification_state")

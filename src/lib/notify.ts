@@ -1,5 +1,9 @@
 import { notificationRecipients, findProfileByEmail } from "@/lib/data/profiles";
-import { markNotificationsEmailed, notificationsForUser } from "@/lib/data/notifications";
+import {
+  markNotificationsEmailed,
+  notificationsForUser,
+  wasEmailed,
+} from "@/lib/data/notifications";
 import { countTodosCreatedSince } from "@/lib/data/todos";
 import { subscriptionCount } from "@/lib/data/push";
 import {
@@ -12,7 +16,8 @@ import {
 } from "@/lib/notifications";
 import { pushConfigured, pushPendingAlerts, type PushPayload } from "@/lib/push";
 import { mailTransport, sendMail } from "@/lib/mail";
-import { startOfToday } from "@/lib/time";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { dateKey, startOfToday } from "@/lib/time";
 import type { NotificationItem, Profile } from "@/lib/types";
 
 export interface DigestOptions {
@@ -48,6 +53,8 @@ const ALERT_KINDS = new Set<NotificationItem["kind"]>([
  */
 export async function runDigest(options: DigestOptions = {}): Promise<DigestResult> {
   const transport = mailTransport();
+  // No one is signed in here. Every query below is limited to one account.
+  const db = createAdminClient();
 
   let recipients = await notificationRecipients();
 
@@ -79,15 +86,21 @@ export async function runDigest(options: DigestOptions = {}): Promise<DigestResu
   for (const user of recipients) {
     const label = `${user.name} <${user.email}>`;
 
-    const items = await notificationsForUser(user);
+    const items = await notificationsForUser(user, db);
     const pending = items.filter((item) => !item.emailed && ALERT_KINDS.has(item.kind));
 
     if (pending.length === 0) {
       // Nothing actionable — but if the day is still empty, the digest itself
       // becomes the reminder to plan it (periodic nudge, see todoNudge).
       const nudge = todoNudge();
+      // The in-app nudge repeats every few hours; email and push go once a day.
+      const nudgeKey = `nudge:${dateKey()}`;
 
-      if (nudge && (await countTodosCreatedSince(user.id, startOfToday())) === 0) {
+      if (
+        nudge &&
+        !(await wasEmailed(user.id, nudgeKey, db)) &&
+        (await countTodosCreatedSince(user.id, startOfToday(), db)) === 0
+      ) {
         const digest = todoNudgeEmail(user);
         const payload: PushPayload = {
           title: "Plan your day",
@@ -156,6 +169,7 @@ export async function runDigest(options: DigestOptions = {}): Promise<DigestResu
         }
 
         if (delivered) {
+          await markNotificationsEmailed(user.id, [nudgeKey], db);
           sent += 1;
           continue;
         }
@@ -254,6 +268,7 @@ export async function runDigest(options: DigestOptions = {}): Promise<DigestResu
       await markNotificationsEmailed(
         user.id,
         pending.map((item) => item.key),
+        db,
       );
 
       if (failures.length > 0) {
@@ -276,6 +291,7 @@ export async function runDigest(options: DigestOptions = {}): Promise<DigestResu
     await markNotificationsEmailed(
       user.id,
       pending.map((item) => item.key),
+      db,
     );
     lines.push(`  skip  ${label} — no delivery channel (email off, no push devices)`);
     skipped += 1;

@@ -129,6 +129,57 @@ export interface TaskDetails {
   checklist: ChecklistItem[];
   labels: string[];
   attachments: Attachment[];
+  /** How often the task comes back once it is done. */
+  repeat?: Repeat;
+  /** Day of the month a monthly or yearly series aims for (short months clamp). */
+  repeatDay?: number;
+  /** The next task in the series, once this one has been completed. */
+  spawned?: string;
+}
+
+export type Repeat = "daily" | "weekdays" | "weekly" | "fortnightly" | "monthly" | "yearly";
+
+export const REPEATS: { value: Repeat; label: string }[] = [
+  { value: "daily", label: "Daily" },
+  { value: "weekdays", label: "Every weekday" },
+  { value: "weekly", label: "Weekly" },
+  { value: "fortnightly", label: "Every 2 weeks" },
+  { value: "monthly", label: "Monthly" },
+  { value: "yearly", label: "Yearly" },
+];
+
+export function repeatLabel(value: Repeat | undefined): string | null {
+  return REPEATS.find((item) => item.value === value)?.label ?? null;
+}
+
+/**
+ * When the next task of a series is due: the first date on the schedule that
+ * is after both the finished task's due date and today, so finishing late
+ * does not leave a queue of overdue copies.
+ */
+export function nextDueDate(
+  due: string | null | undefined,
+  repeat: Repeat,
+  today: string,
+  day?: number,
+): string {
+  const start = new Date(`${isDateKey(due) ? due : today}T00:00:00`);
+  const after = isDateKey(due) && due > today ? due : today;
+  const anchor = day ?? start.getDate();
+  let date = start;
+
+  for (let step = 1; ; step += 1) {
+    if (repeat === "monthly" || repeat === "yearly") {
+      const months = repeat === "monthly" ? step : step * 12;
+      const length = new Date(start.getFullYear(), start.getMonth() + months + 1, 0).getDate();
+      date = new Date(start.getFullYear(), start.getMonth() + months, Math.min(anchor, length));
+    } else {
+      date = addDays(date, repeat === "weekly" ? 7 : repeat === "fortnightly" ? 14 : 1);
+      if (repeat === "weekdays" && (date.getDay() === 0 || date.getDay() === 6)) continue;
+    }
+
+    if (dateKey(date) > after) return dateKey(date);
+  }
 }
 
 export const MAX_DESCRIPTION = 4000;
@@ -161,7 +212,13 @@ export function parseDetails(value: string | null | undefined): TaskDetails {
     const data = JSON.parse(value) as Partial<TaskDetails>;
     const checklist = Array.isArray(data.checklist) ? data.checklist : [];
 
+    const repeat = REPEATS.find((item) => item.value === data.repeat)?.value;
+    const day = data.repeatDay;
+
     return {
+      ...(repeat ? { repeat } : {}),
+      ...(repeat && typeof day === "number" && day >= 1 && day <= 31 ? { repeatDay: day } : {}),
+      ...(typeof data.spawned === "string" ? { spawned: data.spawned } : {}),
       description:
         typeof data.description === "string" ? data.description.slice(0, MAX_DESCRIPTION) : "",
       checklist: checklist
@@ -188,7 +245,14 @@ export function parseDetails(value: string | null | undefined): TaskDetails {
 export function serializeDetails(details: TaskDetails): string | null {
   const { description, checklist, labels, attachments } = details;
 
-  if (!description.trim() && !checklist.length && !labels.length && !attachments.length) {
+  if (
+    !description.trim() &&
+    !checklist.length &&
+    !labels.length &&
+    !attachments.length &&
+    !details.repeat &&
+    !details.spawned
+  ) {
     return null;
   }
 

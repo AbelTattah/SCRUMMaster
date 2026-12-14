@@ -55,7 +55,7 @@ export default async function AccountPage({
         <section className="panel">
           <h2 className="card-title">Export your data</h2>
           <p className="hint-text" style={{ marginBottom: 12 }}>
-            Download your local tasks as JSON, or import a previous export to restore them on this device.
+            Download your local tasks as JSON, or import a previous export or an .ics calendar.
           </p>
           <ExportDataButton />
           <div className="export-import-divider" />
@@ -337,11 +337,16 @@ export default async function AccountPage({
                     <Input
                       type="email"
                       name="email"
-                      defaultValue={user.profile.email}
+                      defaultValue={user.email}
                       required
                     />
                   </Label>
                 </div>
+
+                <p className="hint-text">
+                  A new email takes effect after you confirm it from a link we send to that
+                  address.
+                </p>
 
                 <Button type="submit" size="sm">
                   Save changes
@@ -392,7 +397,7 @@ export default async function AccountPage({
               <CardTitle>Data export</CardTitle>
               <CardDescription>
                 Download all your tasks (titles and blockers decrypted locally) as
-                a JSON file, or import a previous export to restore your tasks.
+                a JSON file, or import a previous export or an .ics calendar.
               </CardDescription>
             </CardHeader>
             <CardContent>
