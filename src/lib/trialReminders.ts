@@ -1,4 +1,5 @@
 import { billingEnabled } from "@/lib/billing";
+import { emailConfirmed, unsubscribeUrl } from "@/lib/emailConsent";
 import { siteUrl } from "@/lib/env";
 import { sendMail } from "@/lib/mail";
 import { trialEndingEmail } from "@/lib/emails";
@@ -33,11 +34,16 @@ export async function sendTrialReminders(now: Date = new Date()): Promise<number
   for (const { user_id } of ending ?? []) {
     const { data: profile } = await admin
       .from("profiles")
-      .select("email,organization_id")
+      .select("email,organization_id,email_confirmed_for")
       .eq("id", user_id)
-      .maybeSingle<{ email: string; organization_id: string | null }>();
+      .maybeSingle<{
+        email: string;
+        organization_id: string | null;
+        email_confirmed_for: string | null;
+      }>();
 
-    if (!profile) {
+    // Never write to an address nobody has proved they read.
+    if (!profile || !emailConfirmed(profile)) {
       continue;
     }
 
@@ -55,7 +61,8 @@ export async function sendTrialReminders(now: Date = new Date()): Promise<number
 
     const result = await sendMail({
       to: profile.email,
-      ...trialEndingEmail({ link: `${siteUrl()}/billing` }),
+      ...trialEndingEmail({ link: `${siteUrl()}/billing`, unsubscribeUrl: unsubscribeUrl(user_id) }),
+      unsubscribeUrl: unsubscribeUrl(user_id),
       userId: user_id,
     });
 

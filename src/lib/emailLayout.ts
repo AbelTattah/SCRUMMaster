@@ -31,6 +31,15 @@ export interface EmailContent {
   note?: string;
   /** Link to notification settings, for emails the reader can turn off. */
   showSettingsLink?: boolean;
+  /** One-click unsubscribe, for mail the reader did not ask for this minute. */
+  unsubscribeUrl?: string;
+}
+
+/** Who is writing, and how to reach them. Every message carries it. */
+export function senderLine(): string {
+  const address = process.env.MAIL_POSTAL_ADDRESS?.trim();
+
+  return `Sent by Tattah Technologies${address ? `, ${address}` : ""}`;
 }
 
 // The light theme tokens from globals.css.
@@ -98,6 +107,10 @@ export function renderEmail(content: EmailContent): string {
     ? `<br><a class="sm-muted" href="${site}/settings" style="color:${MUTED};text-decoration:underline;">Change email notifications</a>`
     : "";
 
+  const unsubscribe = content.unsubscribeUrl
+    ? ` · <a class="sm-muted" href="${escapeHtml(content.unsubscribeUrl)}" style="color:${MUTED};text-decoration:underline;">Unsubscribe</a>`
+    : "";
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -135,7 +148,7 @@ export function renderEmail(content: EmailContent): string {
 </td></tr>
 <tr><td class="sm-pad" style="padding:32px 36px;font-family:${FONT};">${body}</td></tr>
 </table>
-<p class="sm-muted" style="max-width:560px;margin:18px auto 0;font-size:12px;line-height:1.8;color:${MUTED};text-align:center;"><a class="sm-muted" href="${site}" style="color:${MUTED};font-weight:600;text-decoration:none;">Scrum Master</a> · Tasks, sprints and reminders for you and your team${settings}</p>
+<p class="sm-muted" style="max-width:560px;margin:18px auto 0;font-size:12px;line-height:1.8;color:${MUTED};text-align:center;"><a class="sm-muted" href="${site}" style="color:${MUTED};font-weight:600;text-decoration:none;">Scrum Master</a> · Tasks, sprints and reminders for you and your team${settings}${unsubscribe}<br>${escapeHtml(senderLine())}</p>
 </td></tr>
 </table>
 </body>

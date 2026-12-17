@@ -51,6 +51,8 @@ export interface Profile {
   scrum_role: ScrumRole | null;
   notify_browser: boolean;
   notify_email: boolean;
+  /** The address its owner has proved they read; reminders need it to match email. */
+  email_confirmed_for?: string | null;
   notify_lead_minutes: number;
   onboarding_complete: boolean;
   xp: number;
