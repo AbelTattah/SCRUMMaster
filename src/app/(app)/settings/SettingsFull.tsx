@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { requireOnboardedUser } from "@/lib/auth";
+import { emailConfirmed } from "@/lib/emailConsent";
 import { mailIsConfigured, mailTransport } from "@/lib/mail";
 import {
   NOTIFICATION_LEAD_OPTIONS,
@@ -127,6 +128,9 @@ export default async function SettingsPage({
                       <span className="setting-hint">
                         Send a digest to <strong>{user.profile.email}</strong> when
                         something needs your attention.
+                        {user.profile.notify_email && !emailConfirmed(user.profile)
+                          ? " Not confirmed yet: save these settings and click the link we email you."
+                          : ""}
                       </span>
                     </span>
 

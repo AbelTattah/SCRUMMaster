@@ -1,5 +1,5 @@
 import type { NotificationItem, NotificationKind, Profile, Todo } from "@/lib/types";
-import { renderEmail, type EmailSummaryRow, type EmailTone } from "@/lib/emailLayout";
+import { renderEmail, senderLine, type EmailSummaryRow, type EmailTone } from "@/lib/emailLayout";
 import { siteUrl } from "@/lib/env";
 import { dateKey, formatDayShort, formatMinutes, formatTime, normalizeTime, nowMinutes } from "@/lib/time";
 
@@ -278,6 +278,11 @@ export function todoNudge(now: Date = new Date()): Omit<NotificationItem, "read"
   };
 }
 
+/** The plain-text twin of the footer in emailLayout.ts. */
+function footer(unsubscribeUrl?: string): string {
+  return `${unsubscribeUrl ? `Unsubscribe: ${unsubscribeUrl}\n` : ""}${senderLine()}\n`;
+}
+
 const DIGEST_TONES: Record<string, EmailTone> = {
   overdue: "danger",
   blocker: "warning",
@@ -295,6 +300,7 @@ const DIGEST_TONES: Record<string, EmailTone> = {
 export function notificationDigest(
   items: NotificationItem[],
   profile: Pick<Profile, "name">,
+  unsubscribeUrl?: string,
 ): { subject: string; text: string; html: string } {
   const name = profile.name || "there";
   const counts: Record<string, number> = { overdue: 0, blocker: 0, reminder: 0, upcoming: 0 };
@@ -340,7 +346,7 @@ export function notificationDigest(
   }
 
   text += `Open Scrum Master to see them:\n${url}\n\n`;
-  text += "Change these emails in Scrum Master → Settings.\n";
+  text += "Change these emails in Scrum Master → Settings.\n" + footer(unsubscribeUrl);
 
   const html = renderEmail({
     preheader:
@@ -352,13 +358,17 @@ export function notificationDigest(
     action: { label: "Open Scrum Master", url },
     note: "Task names are end-to-end encrypted, so they only appear inside the app.",
     showSettingsLink: true,
+    unsubscribeUrl,
   });
 
   return { subject, text, html };
 }
 
 /** Email for the digest's share of the planning nudge (idle day). */
-export function todoNudgeEmail(profile: Pick<Profile, "name">): {
+export function todoNudgeEmail(
+  profile: Pick<Profile, "name">,
+  unsubscribeUrl?: string,
+): {
   subject: string;
   text: string;
   html: string;
@@ -369,7 +379,8 @@ export function todoNudgeEmail(profile: Pick<Profile, "name">): {
   const text =
     `Hello ${name},\n\n` +
     `You haven't added any todos yet today. Add your first task and start crossing things off:\n${url}\n\n` +
-    "Change these emails in Scrum Master → Settings.\n";
+    "Change these emails in Scrum Master → Settings.\n" +
+    footer(unsubscribeUrl);
   const html = renderEmail({
     preheader: "Add your first task and start crossing things off.",
     heading: "Plan your day",
@@ -377,6 +388,7 @@ export function todoNudgeEmail(profile: Pick<Profile, "name">): {
     paragraphs: ["You haven't added any todos yet today. Add your first task and start crossing things off."],
     action: { label: "Add a todo", url },
     showSettingsLink: true,
+    unsubscribeUrl,
   });
 
   return { subject, text, html };

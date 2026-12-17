@@ -25,6 +25,11 @@ vi.mock("@/lib/data/notifications", () => ({
 vi.mock("@/lib/data/todos", () => ({ countTodosCreatedSince: mocks.countTodosCreatedSince }));
 vi.mock("@/lib/data/push", () => ({ subscriptionCount: vi.fn() }));
 vi.mock("@/lib/push", () => ({ pushConfigured: () => false, pushPendingAlerts: vi.fn() }));
+vi.mock("@/lib/emailConsent", () => ({
+  emailEligible: (profile: { notify_email: boolean; email_confirmed_for?: string; email: string }) =>
+    profile.notify_email && profile.email_confirmed_for === profile.email,
+  unsubscribeUrl: () => "https://app.example/api/email/unsubscribe?t=x",
+}));
 vi.mock("@/lib/mail", () => ({ mailTransport: () => "log", sendMail: mocks.sendMail }));
 
 import { runDigest } from "@/lib/notify";
@@ -68,6 +73,7 @@ describe("scheduled digest", () => {
     name: "Ama",
     email: "ama@example.com",
     notify_email: true,
+    email_confirmed_for: "ama@example.com",
     notify_browser: false,
     notify_lead_minutes: 30,
   };
@@ -78,7 +84,10 @@ describe("scheduled digest", () => {
     vi.useFakeTimers({ now: new Date("2026-12-14T10:00:00Z") });
     mocks.notificationRecipients.mockResolvedValue([user]);
     mocks.notificationsForUser.mockResolvedValue([]);
-    mocks.countTodosCreatedSince.mockResolvedValue(0);
+    // Nothing added today, but used in the last two weeks.
+    mocks.countTodosCreatedSince.mockImplementation((_user: string, since: Date | string) =>
+      Promise.resolve(Date.now() - new Date(since).getTime() > 2 * 86_400_000 ? 3 : 0),
+    );
     mocks.sendMail.mockResolvedValue({ ok: true });
   });
 

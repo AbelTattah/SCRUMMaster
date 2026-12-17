@@ -9,6 +9,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { findProfileByEmail } from "@/lib/data/profiles";
 import { siteUrl, supabaseServiceRoleKey } from "@/lib/env";
+import { markEmailConfirmed } from "@/lib/emailConsent";
 import { sendMail, type MailResult } from "@/lib/mail";
 import { emailChangeEmail } from "@/lib/emails";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -113,6 +114,10 @@ export async function applyEmailChange(token: string): Promise<{ error: string |
     .from("profiles")
     .update({ email: change.to })
     .eq("id", change.userId);
+
+  if (!profileError) {
+    await markEmailConfirmed(change.userId, change.to);
+  }
 
   return { error: profileError?.message ?? null };
 }

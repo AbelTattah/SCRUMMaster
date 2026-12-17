@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 
 import { requireOnboardedUser } from "@/lib/auth";
 import { updateNotificationPreferences } from "@/lib/data/profiles";
+import { confirmUrl, emailConfirmed } from "@/lib/emailConsent";
 import { sendMail } from "@/lib/mail";
-import { testNotificationEmail } from "@/lib/emails";
+import { confirmEmailEmail, testNotificationEmail } from "@/lib/emails";
 import { siteUrl } from "@/lib/env";
 import { NOTIFICATION_LEAD_OPTIONS, NOTIFICATION_DEFAULT_LEAD } from "@/lib/notifications";
 
@@ -36,6 +37,24 @@ export async function saveNotificationSettings(formData: FormData): Promise<void
   }
 
   revalidatePath("/", "layout");
+
+  if (email && !emailConfirmed(current.profile)) {
+    const result = await sendMail({
+      to: current.profile.email,
+      ...confirmEmailEmail({
+        name: current.profile.name || "there",
+        link: confirmUrl(current.id, current.profile.email),
+      }),
+      userId: current.id,
+    });
+
+    if (!result.ok) {
+      back("error", `Saved, but the confirmation email could not be sent: ${result.error}`);
+    }
+
+    back("notice", "Saved. Click the link we just emailed you to start receiving reminders.");
+  }
+
   back("notice", "Notification settings saved.");
 }
 

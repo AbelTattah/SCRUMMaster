@@ -15,6 +15,7 @@ import {
   todoNudgeEmail,
 } from "@/lib/notifications";
 import { pushConfigured, pushPendingAlerts, type PushPayload } from "@/lib/push";
+import { emailEligible, unsubscribeUrl } from "@/lib/emailConsent";
 import { mailTransport, sendMail } from "@/lib/mail";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dateKey, startOfToday } from "@/lib/time";
@@ -34,6 +35,8 @@ export interface DigestResult {
   transport: string;
   lines: string[];
 }
+
+const NUDGE_ACTIVE_MS = 14 * 24 * 60 * 60 * 1000;
 
 /** Kinds worth an email or a push — "coming up" stays in-app only. */
 const ALERT_KINDS = new Set<NotificationItem["kind"]>([
@@ -101,7 +104,12 @@ export async function runDigest(options: DigestOptions = {}): Promise<DigestResu
         !(await wasEmailed(user.id, nudgeKey, db)) &&
         (await countTodosCreatedSince(user.id, startOfToday(), db)) === 0
       ) {
-        const digest = todoNudgeEmail(user);
+        // Nudging someone who has stopped using the app only earns spam reports.
+        const active =
+          (await countTodosCreatedSince(user.id, new Date(Date.now() - NUDGE_ACTIVE_MS), db)) > 0;
+        const emailNudge = active && emailEligible(user);
+        const unsubscribe = unsubscribeUrl(user.id);
+        const digest = todoNudgeEmail(user, unsubscribe);
         const payload: PushPayload = {
           title: "Plan your day",
           body: `${nudge.title} — ${nudge.detail}`,
@@ -112,7 +120,7 @@ export async function runDigest(options: DigestOptions = {}): Promise<DigestResu
         if (options.dryRun) {
           let mentioned = false;
 
-          if (user.notify_email) {
+          if (emailNudge) {
             lines.push(`  would nudge  ${label} — ${digest.subject}`);
             mentioned = true;
           }
@@ -139,13 +147,14 @@ export async function runDigest(options: DigestOptions = {}): Promise<DigestResu
         const failures: string[] = [];
         let delivered = false;
 
-        if (user.notify_email) {
+        if (emailNudge) {
           const result = await sendMail({
             to: user.email,
             subject: digest.subject,
             text: digest.text,
             html: digest.html,
             userId: user.id,
+            unsubscribeUrl: unsubscribe,
           });
 
           if (result.ok) {
@@ -190,13 +199,14 @@ export async function runDigest(options: DigestOptions = {}): Promise<DigestResu
       continue;
     }
 
-    const digest = notificationDigest(items, user);
+    const unsubscribe = unsubscribeUrl(user.id);
+    const digest = notificationDigest(items, user, unsubscribe);
     const payload = buildPushPayload(pending);
 
     if (options.dryRun) {
       let mentioned = false;
 
-      if (user.notify_email) {
+      if (emailEligible(user)) {
         lines.push(`  would send  ${label} — ${digest.subject}`);
 
         // Counts only — task titles are encrypted and unreadable server-side.
@@ -235,13 +245,14 @@ export async function runDigest(options: DigestOptions = {}): Promise<DigestResu
     const failures: string[] = [];
     let delivered = false;
 
-    if (user.notify_email) {
+    if (emailEligible(user)) {
       const result = await sendMail({
         to: user.email,
         subject: digest.subject,
         text: digest.text,
         html: digest.html,
         userId: user.id,
+        unsubscribeUrl: unsubscribe,
       });
 
       if (result.ok) {

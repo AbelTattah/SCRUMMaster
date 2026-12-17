@@ -3,6 +3,7 @@ import path from "node:path";
 
 import nodemailer from "nodemailer";
 
+import { blockedReason, noteFailure } from "@/lib/mailPolicy";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type MailTransport = "log" | "resend" | "smtp";
@@ -20,6 +21,8 @@ export interface MailMessage {
   html?: string;
   replyTo?: string;
   userId?: string | null;
+  /** Set on reminder-type mail: adds one-click unsubscribe and tighter limits. */
+  unsubscribeUrl?: string;
 }
 
 function fromAddress(): string {
@@ -67,13 +70,38 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
     return { ok: false, transport, error: "That email address is not valid." };
   }
 
+  const blocked = await blockedReason(to, { subject, optional: Boolean(message.unsubscribeUrl) });
+
+  // Nothing is logged for a message we chose not to send, so it cannot count
+  // as another failure.
+  if (blocked) {
+    return { ok: false, transport, error: blocked };
+  }
+
+  const headers: Record<string, string> = {};
+
+  if (message.unsubscribeUrl) {
+    headers["List-Unsubscribe"] = `<${message.unsubscribeUrl}>`;
+    headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click";
+  }
+
   let result: MailResult;
 
   try {
     if (transport === "smtp") {
-      result = await sendSmtp(to, subject, message.text, message.html, message.replyTo);
+      // SES publishes bounces and complaints for mail sent under a configuration set.
+      const set = process.env.SES_CONFIGURATION_SET;
+
+      result = await sendSmtp(
+        to,
+        subject,
+        message.text,
+        message.html,
+        message.replyTo ?? (process.env.MAIL_REPLY_TO || undefined),
+        set ? { ...headers, "X-SES-CONFIGURATION-SET": set } : headers,
+      );
     } else if (transport === "resend") {
-      result = await sendResend(to, subject, message.text, message.html, message.replyTo);
+      result = await sendResend(to, subject, message.text, message.html, message.replyTo, headers);
     } else {
       result = await sendLog(to, subject, message.text, message.replyTo);
     }
@@ -83,6 +111,10 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
       transport,
       error: error instanceof Error ? error.message : "Unknown mail error.",
     };
+  }
+
+  if (!result.ok) {
+    noteFailure(result.error ?? "");
   }
 
   await recordEmail({
@@ -129,6 +161,7 @@ async function sendResend(
   text: string,
   html?: string,
   replyTo?: string,
+  headers: Record<string, string> = {},
 ): Promise<MailResult> {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -143,6 +176,7 @@ async function sendResend(
       text,
       ...(html ? { html } : {}),
       ...(replyTo ? { reply_to: replyTo } : {}),
+      headers,
     }),
   });
 
@@ -165,10 +199,14 @@ async function sendSmtp(
   text: string,
   html?: string,
   replyTo?: string,
+  headers: Record<string, string> = {},
 ): Promise<MailResult> {
   const secureMode = (process.env.SMTP_SECURE || "tls").toLowerCase();
 
   const transporter = nodemailer.createTransport({
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT || 587),
     secure: secureMode === "ssl",
@@ -188,6 +226,7 @@ async function sendSmtp(
     text,
     ...(html ? { html } : {}),
     ...(replyTo ? { replyTo } : {}),
+    headers,
   });
 
   return { ok: true, transport: "smtp" };

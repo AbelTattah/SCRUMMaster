@@ -2,7 +2,7 @@
  * Account, team and billing emails: subject, plain text and branded HTML.
  * The task digest and planning nudge live in notifications.ts.
  */
-import { renderEmail } from "@/lib/emailLayout";
+import { renderEmail, senderLine } from "@/lib/emailLayout";
 
 export interface EmailBody {
   subject: string;
@@ -114,20 +114,23 @@ export function testNotificationEmail(options: { name: string; link: string }): 
   };
 }
 
-export function trialEndingEmail(options: { link: string }): EmailBody {
-  const { link } = options;
+export function trialEndingEmail(options: { link: string; unsubscribeUrl?: string }): EmailBody {
+  const { link, unsubscribeUrl } = options;
   const ending = "Your free trial of Scrum Master's team features ends in two days or less.";
   const fallback = "If you do nothing, you move to the Free plan. Nothing is deleted.";
 
   return {
     subject: "Your Scrum Master trial is ending",
-    text: `${ending}\n\nTo keep them, choose a plan: ${link}\n\n${fallback}`,
+    text:
+      `${ending}\n\nTo keep them, choose a plan: ${link}\n\n${fallback}` +
+      `${unsubscribeUrl ? `\n\nUnsubscribe: ${unsubscribeUrl}` : ""}\n\n${senderLine()}`,
     html: renderEmail({
       preheader: "Choose a plan to keep your team features.",
       heading: "Your trial is ending",
       paragraphs: [ending, "To keep them, choose a plan."],
       action: { label: "Choose a plan", url: link },
       note: fallback,
+      unsubscribeUrl,
     }),
   };
 }
@@ -165,6 +168,26 @@ export function supportRequestEmail(options: {
         message,
       ],
       note: "Reply to this email to answer the sender.",
+    }),
+  };
+}
+
+export function confirmEmailEmail(options: { name: string; link: string }): EmailBody {
+  const { name, link } = options;
+  const ask = "You asked for Scrum Master reminders by email. Confirm this address to start receiving them.";
+  const ignore = "If this was not you, ignore this email and you will not hear from us again.";
+
+  return {
+    subject: "Confirm your email for Scrum Master reminders",
+    text: `Hello ${name},\n\n${ask}\n\n${link}\n\n${ignore}\n\n${senderLine()}`,
+    html: renderEmail({
+      preheader: "One click and your reminders start.",
+      heading: "Confirm your email",
+      greeting: `Hello ${name},`,
+      paragraphs: [ask],
+      action: { label: "Confirm email", url: link },
+      showActionUrl: true,
+      note: ignore,
     }),
   };
 }
