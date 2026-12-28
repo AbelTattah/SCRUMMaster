@@ -113,6 +113,7 @@ export function TaskBoard({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [localQ, setLocalQ] = useState("");
   const [listPage, setListPage] = useState(1);
+  const [revealId, setRevealId] = useState<string | null>(null);
   const [chosenView, setView] = useState<ViewKey>("list");
   const view = fixedView ?? chosenView;
   const [controls, setControls] = useState<Controls>(DEFAULT_CONTROLS);
@@ -260,6 +261,29 @@ export function TaskBoard({
     }
   }, [focusId, visible]);
 
+  // A freshly added task sorts to the end, so it can land on a later page —
+  // follow it there so the user sees the row they just added.
+  useEffect(() => {
+    if (!revealId) {
+      return;
+    }
+
+    const index = visible.findIndex((row) => row.id === revealId);
+
+    if (index >= 0) {
+      if (view === "list") {
+        setListPage(Math.floor(index / PAGE_SIZE) + 1);
+      }
+      setRevealId(null);
+      return;
+    }
+
+    // Present but hidden by the current search/filters — nothing to reveal.
+    if (rows.some((row) => row.id === revealId)) {
+      setRevealId(null);
+    }
+  }, [revealId, visible, rows, view]);
+
   const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const safePage = Math.min(listPage, totalPages);
   const paged = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
@@ -293,7 +317,12 @@ export function TaskBoard({
   }
 
   const composer = (
-    <AddTaskRow returnTo={returnTo} autoFocus={autoFocusAdd} sprintId={sprintId} />
+    <AddTaskRow
+      returnTo={returnTo}
+      autoFocus={autoFocusAdd}
+      sprintId={sprintId}
+      onAdded={setRevealId}
+    />
   );
 
   return (
