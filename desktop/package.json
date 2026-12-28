@@ -1,6 +1,6 @@
 {
     "name":  "scrum-master-desktop",
-    "version":  "0.1.0",
+    "version":  "0.2.1",
     "private":  true,
     "description":  "Scrum Master desktop app (Electron) — runs the bundled web app locally with a fallback to the production site.",
     "license":  "UNLICENSED",

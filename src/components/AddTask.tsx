@@ -68,11 +68,14 @@ export function AddTodoFab({ returnTo }: { returnTo: string }) {
 export function AddTaskRow({
   autoFocus = false,
   sprintId,
+  onAdded,
 }: {
   returnTo: string;
   autoFocus?: boolean;
   /** New tasks join the sprint being viewed. */
   sprintId?: string | null;
+  /** Lets a paginated list bring the new row's page into view. */
+  onAdded?: (todoId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -152,6 +155,7 @@ export function AddTaskRow({
       inputRef.current?.focus({ preventScroll: true });
 
       if (result.id) {
+        onAdded?.(result.id);
         revealNewRow(result.id);
       }
     });
